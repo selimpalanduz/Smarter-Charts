@@ -11,6 +11,9 @@ Two conventions are worth stating because they change the numbers:
   average of what is held, which is how Turkish brokers show maliyet.
 * Dividends are counted as cash received, never reinvested. The benchmark is
   treated the same way, so the two sides stay comparable.
+* Every percentage divides by cash paid in -- all buys plus their fees -- not
+  by the cost of what is still held. Those two part ways at the first sale,
+  and the benchmark's percentage divides by the same number.
 
 The benchmark answers one question: the same lira, on the same days, into
 that symbol instead. Not "what did the index do since January" -- with
@@ -31,6 +34,9 @@ Iki kabul, rakamlari degistirdigi icin acikca yaziliyor:
   gosterme bicimi bu.
 * Temettu, alinan nakit olarak sayiliyor, asla yeniden yatirilmiyor. Olcut
   de ayni muameleyi goruyor, boylece iki taraf kiyaslanabilir kaliyor.
+* Her yuzde odenen nakde bolunuyor -- butun alimlar arti masraflari -- elde
+  kalanin maliyetine degil. Ikisi ilk satista ayrisiyor; olcutun yuzdesi de
+  ayni sayiya bolunuyor.
 
 Olcut tek bir soruyu cevapliyor: ayni lira, ayni gunlerde, o hisseye
 girseydi. "Endeks ocaktan beri ne yapti" degil -- kademeli alimda o kiyas,
@@ -149,11 +155,14 @@ def _position(trades_adj: list[dict]) -> dict:
     cost = 0.0
     realized = 0.0
     fees = 0.0
+    paid_in = 0.0
+    taken_out = 0.0
     for t in trades_adj:
         fees += t["fee"]
         if t["side"] == "buy":
             shares += t["shares_adj"]
             cost += t["shares_adj"] * t["price_adj"] + t["fee"]
+            paid_in += t["shares_adj"] * t["price_adj"] + t["fee"]
         else:
             if shares <= 1e-9:
                 # A sale with nothing held is the user's data to fix, not
@@ -164,9 +173,17 @@ def _position(trades_adj: list[dict]) -> dict:
             sold = min(t["shares_adj"], shares)
             unit_cost = cost / shares
             realized += sold * (t["price_adj"] - unit_cost) - t["fee"]
+            taken_out += sold * t["price_adj"] - t["fee"]
             cost -= sold * unit_cost
             shares -= sold
-    return {"shares": shares, "cost": cost, "realized": realized, "fees": fees}
+    return {
+        "shares": shares,
+        "cost": cost,
+        "realized": realized,
+        "fees": fees,
+        "paid_in": paid_in,
+        "taken_out": taken_out,
+    }
 
 
 def _oversold(trades_adj: list[dict]) -> bool:
@@ -225,8 +242,18 @@ def _value_series(closes, shares, dividends, all_trades) -> list[dict]:
     ]
 
 
-def _benchmark(symbol, all_trades, series, start, today, notes) -> dict | None:
-    """The same cash flows, on the same days, into one symbol."""
+def _benchmark(symbol, all_trades, series, start, today, notes, paid_in) -> dict | None:
+    """
+    The same cash flows, on the same days, into one symbol.
+
+    `paid_in` is the portfolio's own base, handed in rather than derived here,
+    because the whole point of the figure is that both percentages divide by
+    the same number.
+
+    `paid_in` portfoyun kendi tabani; burada turetilmek yerine disaridan
+    geliyor, cunku bu rakamin butun anlami iki yuzdenin ayni sayiya
+    bolunmesi.
+    """
     symbol = symbol.upper()
     # Fetched from before the first trade, not from it. A trade dated on a day
     # the exchange was shut -- a weekend, a holiday, or just a date written
@@ -341,22 +368,25 @@ def _benchmark(symbol, all_trades, series, start, today, notes) -> dict | None:
         "dividends": div_total,
         "total": total,
         "total_return": total - invested,
-        "total_return_pct": ((total - invested) / invested * 100) if invested else None,
+        "total_return_pct": ((total - invested) / paid_in * 100) if paid_in else None,
         "series": bench_series,
     }
 
 
 def _empty_totals() -> dict:
-    out = {k: 0.0 for k in ("cost", "value", "unrealized", "realized", "dividends", "fees", "total_return")}
+    out = {
+        k: 0.0
+        for k in ("cost", "paid_in", "value", "unrealized", "realized", "dividends", "fees", "total_return")
+    }
     out["total_return_pct"] = None
     return out
 
 
 def _totals(rows: list[dict]) -> dict:
     out = _empty_totals()
-    for key in ("cost", "value", "unrealized", "realized", "dividends", "fees", "total_return"):
+    for key in ("cost", "paid_in", "value", "unrealized", "realized", "dividends", "fees", "total_return"):
         out[key] = sum((r[key] or 0.0) for r in rows)
-    out["total_return_pct"] = (out["total_return"] / out["cost"] * 100) if out["cost"] else None
+    out["total_return_pct"] = (out["total_return"] / out["paid_in"] * 100) if out["paid_in"] else None
     return out
 
 
@@ -436,12 +466,21 @@ def overview(benchmark: str | None = None) -> dict:
         dividend_total = sum(d["amount"] for d in divs)
         unrealized = (value - pos["cost"]) if value is not None else None
         total = None if unrealized is None else unrealized + pos["realized"] + dividend_total
-        basis = pos["cost"] if pos["cost"] > 1e-9 else 0.0
+        # Every percentage on this screen divides by what was paid in, never
+        # by the cost of what is still held: the benchmark can only be
+        # compared against a base it shares, and a sold-out position has a
+        # cost of zero while the money it was bought with was still spent.
+        # Bu ekrandaki her yuzde odenen paraya bolunuyor, elde kalanin
+        # maliyetine degil: olcut ancak paylastigi bir tabana karsi
+        # kiyaslanabilir, ve tamamen satilmis bir pozisyonun maliyeti sifirken
+        # onu alirken harcanan para yine de harcanmistir.
+        basis = pos["paid_in"] if pos["paid_in"] > 1e-9 else 0.0
         rows_out.append(
             {
                 "symbol": symbol,
                 "shares": pos["shares"],
                 "cost": pos["cost"],
+                "paid_in": pos["paid_in"],
                 "avg_cost": (pos["cost"] / pos["shares"]) if pos["shares"] > 1e-9 else None,
                 "price": price,
                 "value": value,
@@ -460,12 +499,17 @@ def overview(benchmark: str | None = None) -> dict:
             share_frames[symbol] = _share_series(trades_adj, closes.index)
 
     series = _value_series(close_frames, share_frames, dividends_all, all_trades)
-    bench = _benchmark(benchmark, all_trades, series, start, today, notes) if benchmark else None
+    totals = _totals(rows_out)
+    bench = (
+        _benchmark(benchmark, all_trades, series, start, today, notes, totals["paid_in"])
+        if benchmark
+        else None
+    )
 
     rows_out.sort(key=lambda r: (r["value"] is None, -(r["value"] or 0)))
     return {
         "positions": rows_out,
-        "totals": _totals(rows_out),
+        "totals": totals,
         "series": series,
         "benchmark": bench,
         "dividends": sorted(dividends_all, key=lambda d: d["date"]),

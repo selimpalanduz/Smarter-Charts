@@ -284,7 +284,7 @@ function ValueChart({ series, benchSeries, benchSymbol, locale, str }) {
             </div>
           )}
           <div className="stc-pf-tip-row stc-muted">
-            {str.pfInvested}
+            {str.pfNetCash}
             <b>{money(point.invested, locale)}</b>
           </div>
           {point.dividends > 0 && (
@@ -645,7 +645,7 @@ function PortfolioView() {
       {data && data.positions.length > 0 && (
         <>
           <div className="stc-pf-tiles">
-            <StatTile label={str.pfInvested} value={money(totals.cost, locale)} />
+            <StatTile label={str.pfPaidIn} value={money(totals.paid_in, locale)} />
             <StatTile label={str.pfValueNow} value={money(totals.value, locale)} />
             <StatTile label={str.pfDividends} value={money(totals.dividends, locale)} />
             <StatTile
