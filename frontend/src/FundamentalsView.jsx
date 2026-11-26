@@ -498,6 +498,12 @@ const FUND_CSS = `
 }
 .stc-fund-main { flex: 999 1 620px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .stc-fund-rail { flex: 1 1 300px; min-width: 272px; display: flex; flex-direction: column; gap: 14px; }
+/* The figures narrower than the two charts beside them: the column of ratios
+   is read line by line and gains nothing from width.
+   Rakamlar yanındaki iki grafikten dar: oran sütunu satır satır okunuyor ve
+   genişlikten bir şey kazanmıyor. */
+.stc-fund-valwide { display: grid; grid-template-columns: minmax(200px, 0.7fr) repeat(2, minmax(240px, 1fr)); gap: 0 20px; align-items: start; }
+@media (max-width: 1100px) { .stc-fund-valwide { grid-template-columns: 1fr; } }
 .stc-fund-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 @media (max-width: 900px) {
   .stc-fund-grid2 { grid-template-columns: minmax(0, 1fr); }

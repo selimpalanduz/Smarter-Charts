@@ -407,11 +407,35 @@ def _valuation_band(
     value = float(daily.iloc[-1])
     below = int((daily < value).sum())
 
+    # The daily series is reduced to a monthly median before it leaves: a
+    # multiple moves with the price every day, and at this length the day to
+    # day noise hides the thing the chart is for, which is where the multiple
+    # has sat over years. The median rather than the close so that one
+    # violent session does not stand for its month. Months the multiple was
+    # undefined -- earnings or equity at or below zero -- come back as null
+    # rather than being dropped, so the chart can break the line there
+    # instead of drawing through the gap.
+    # Gunluk seri disari cikmadan once aylik medyana indirgeniyor: carpan
+    # fiyatla beraber her gun oynuyor ve bu uzunlukta gunluk gurultu,
+    # grafigin varlik sebebini -- carpanin yillar icinde nerede durdugunu --
+    # ortuyor. Kapanis degil medyan, boylece tek bir sert seans butun ayi
+    # temsil etmiyor. Carpanin tanimsiz oldugu aylar -- kar ya da ozkaynak
+    # sifir ve altinda -- atilmak yerine null donuyor ki grafik orada cizgiyi
+    # kesebilsin, bosluktan gecirmek yerine.
+    monthly = daily.resample("MS").median()
+
     return answer(
         {
             "symbol": symbol,
             "supported": True,
             "points": len(daily),
+            "monthly": [
+                {
+                    "month": stamp.strftime("%Y-%m"),
+                    "value": None if pd.isna(reading) else round(float(reading), 2),
+                }
+                for stamp, reading in monthly.items()
+            ],
             "from": daily.index[0].strftime("%Y-%m-%d"),
             "to": daily.index[-1].strftime("%Y-%m-%d"),
             "low": float(daily.quantile(0.05)),

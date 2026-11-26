@@ -1,28 +1,15 @@
 import { useState } from 'react';
 import { SERIES } from './theme.js';
 import { useT } from './i18n.js';
-import { useBand, useValuation } from './fundApi.js';
 import { BandBar, BarChart, LineChart } from './FundCharts.jsx';
-import { band, bandFromStats, change, FLAT_SCALE, formatCell, num, rowScale } from './fundFormat.js';
+import ValuationCard from './FundValuation.jsx';
+import { band, change, FLAT_SCALE, formatCell, num, rowScale } from './fundFormat.js';
 import { deltaColor, signClass } from './fundNotes.js';
 
 const KPI_KEYS = ['3C', 'ebitda', '3Z', 'netMargin'];
 const MARGIN_KEYS = ['grossMargin', 'operatingMargin', 'netMargin'];
 const WARN = 'M7 1.5 L13 12.5 L1 12.5 Z M7 5.5 L7 8.5 M7 10.3 L7 10.4';
 const OK = 'M2 7 L5.5 10.5 L12 3.5';
-
-// How long the band covers, to one decimal: "5,6 years" reads as a span
-// where a start date would read as trivia.
-// Bandın kapsadığı süre, bir ondalıkla: "5,6 yıl" bir aralık anlatıyor,
-// başlangıç tarihi ise ayrıntı olarak kalıyor.
-function yearsOf(stats, locale) {
-  const days = (new Date(stats.to) - new Date(stats.from)) / 86400000;
-  return num(days / 365.25, locale, 1);
-}
-
-function onDate(iso, locale) {
-  return iso ? new Date(iso).toLocaleDateString(locale) : null;
-}
 
 function labelOf(row, str) {
   return row.label[str.langKey] ?? row.label.tr;
@@ -98,114 +85,6 @@ function checksFor(rows, str) {
   }
   if (!out.length) out.push({ icon: OK, color: 'var(--up)', text: str.fundFlagNone });
   return out;
-}
-
-// One multiple read against its own history: the heading carrying today's
-// figure, the corridor under it, and the line saying what it covers. P/E and
-// P/B answer in the same shape, so they are drawn by the same component.
-// Bir çarpanın kendi geçmişine karşı okunuşu: bugünkü rakamı taşıyan başlık,
-// altında koridor, bir de neyi kapsadığını söyleyen satır. F/K ve PD/DD aynı
-// biçimde cevap verdiği için ikisini de aynı bileşen çiziyor.
-function HistoryBand({ stats, title, note }) {
-  const str = useT();
-  const bar = bandFromStats(stats);
-  if (!bar) return null;
-  // A tenth is a fifth of a P/B near 0,4 and nothing at all next to a P/E of
-  // 22. Below ten the second decimal is what keeps the two ends and the
-  // reading apart — THYAO's corridor read "0,4x 0,4x 1,2x" without it.
-  // Bir ondalık, 0,4 civarındaki PD/DD'nin beşte biri; 22'lik bir F/K'nın
-  // yanında ise hiçbir şey. Onun altında iki uç ile okumayı birbirinden
-  // ayıran şey ikinci ondalık — THYAO'nun koridoru onsuz "0,4x 0,4x 1,2x"
-  // diye okunuyordu.
-  const digits = bar.low < 10 ? 2 : 1;
-  const x = (value) => `${num(value, str.locale, digits)}x`;
-
-  return (
-    <div style={{ marginTop: '14px' }}>
-      <div className="stc-fund-card-head">
-        <span style={{ fontSize: '11.5px' }}>{title}</span>
-        <b className="stc-mono" style={{ fontSize: '14px', color: 'var(--text-strong)' }}>
-          {x(bar.value)}
-        </b>
-      </div>
-      <BandBar
-        band={bar}
-        low={x(bar.low)}
-        high={x(bar.high)}
-        caption={str.fundBandPercentile(bar.percentile)}
-      />
-      <p className="stc-fund-card-sub" style={{ margin: '6px 0 0' }}>
-        {note(yearsOf(stats, str.locale), onDate(stats.restatedFrom, str.locale))}
-      </p>
-    </div>
-  );
-}
-
-// Price-based ratios, fetched on their own: they need the quote and the share
-// count, which the statement endpoint has neither of. They also do not move
-// with the basis toggle, so the basis is not in the request.
-// Fiyata dayalı rasyolar, ayrı çekiliyor: kotasyon ve hisse sayısı
-// gerektiriyor, tablo uç noktasında ikisi de yok. Taban düğmesiyle de
-// değişmediği için istekte taban yok.
-function ValuationCard({ symbol }) {
-  const str = useT();
-  const { data, error, loading } = useValuation(symbol);
-  const { data: peStats } = useBand(symbol, 'pe');
-  const { data: pbStats } = useBand(symbol, 'pb');
-
-  const money = (value) => {
-    if (value == null) return '—';
-    const scale = rowScale([value], str.fundScale);
-    return `${num(value / scale.divisor, str.locale, 1)} ${scale.suffix}`.trim();
-  };
-
-  let body = null;
-  if (loading) body = <p className="stc-fund-card-sub">{str.fundValuationLoading}</p>;
-  else if (error) body = <p className="stc-fund-card-sub">{error}</p>;
-  else if (!data?.supported) return null;
-  else if (!data.priced) body = <p className="stc-fund-card-sub">{str.fundValuationUnpriced}</p>;
-  else {
-    body = (
-      <>
-        <p className="stc-fund-card-sub">{str.fundValuationNote(data.period)}</p>
-        {data.ratios.map((row) => (
-          <div key={row.key} className="stc-fund-val" title={row.note[str.langKey] ?? row.note.tr}>
-            <div className="stc-fund-val-top">
-              <span>{row.label[str.langKey] ?? row.label.tr}</span>
-              <b>{row.value == null ? '—' : `${num(row.value, str.locale, 1)}x`}</b>
-            </div>
-            <div className="stc-fund-val-side">
-              {row.value == null
-                ? (str.fundValuationMissing[row.missing] ?? '')
-                : row.restated != null
-                  ? str.fundValuationRestated(`${num(row.restated, str.locale, 1)}x`)
-                  : ''}
-            </div>
-          </div>
-        ))}
-        <div className="stc-fund-meta" style={{ marginTop: '10px' }}>
-          <span>{str.fundMarketCap}</span>
-          <b>{money(data.marketCap)}</b>
-        </div>
-        <div className="stc-fund-meta">
-          <span>{str.fundEnterpriseValue}</span>
-          <b>{money(data.enterpriseValue)}</b>
-        </div>
-        <p className="stc-fund-card-sub" style={{ margin: '8px 0 0' }}>
-          {str.fundValuationProviderNote}
-        </p>
-        <HistoryBand stats={peStats} title={str.fundPeBandTitle} note={str.fundPeBandNote} />
-        <HistoryBand stats={pbStats} title={str.fundPbBandTitle} note={str.fundPbBandNote} />
-      </>
-    );
-  }
-
-  return (
-    <div className="stc-fund-card">
-      <h3>{str.fundValuationTitle}</h3>
-      {body}
-    </div>
-  );
 }
 
 // The scanning view: the four lines a reader opens with as charts, the ratio

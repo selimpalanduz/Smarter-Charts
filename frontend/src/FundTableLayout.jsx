@@ -1,6 +1,7 @@
 import { useT } from './i18n.js';
 import { Sparkline } from './FundCharts.jsx';
 import { deltaColor, signClass } from './fundNotes.js';
+import ValuationCard from './FundValuation.jsx';
 import { change, FLAT_SCALE, formatCell, overWindow, rowScale, tintFor } from './fundFormat.js';
 
 const KPI_KEYS = ['3C', 'ebitda', '3Z', 'netDebtEbitda', 'roe'];
@@ -15,7 +16,7 @@ function scaleFor(row, str) {
 // Bir tablo setinin en yoğun okuması: her satır raporlandığı gibi, artı okurun
 // yoksa kâğıtta hesaplayacağı iki kolon — serinin biçimi ve pencere boyunca
 // değişimi.
-export default function FundTableLayout({ model }) {
+export default function FundTableLayout({ model, symbol }) {
   const str = useT();
   const { columns, sections, rows, partial, period } = model;
   const suffixes = { pp: str.fundPp };
@@ -38,6 +39,7 @@ export default function FundTableLayout({ model }) {
 
   return (
     <>
+      <ValuationCard symbol={symbol} wide />
       {kpis.length > 0 && (
         <div className="stc-fund-kpis" style={{ gridTemplateColumns: `repeat(${kpis.length}, minmax(0, 1fr))` }}>
           {kpis.map((row) => {

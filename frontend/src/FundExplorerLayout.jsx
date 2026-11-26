@@ -4,6 +4,7 @@ import { useT } from './i18n.js';
 import { summaryUrl } from './fundApi.js';
 import { BarChart, LineChart, Sparkline } from './FundCharts.jsx';
 import { changeClass, deltaColor, KIND_NOTES, RELATED, ROW_NOTES, signClass } from './fundNotes.js';
+import ValuationCard from './FundValuation.jsx';
 import { change, FLAT_SCALE, formatCell, indexed, num, overWindow, rowScale } from './fundFormat.js';
 
 const BASES = [
@@ -102,7 +103,9 @@ export default function FundExplorerLayout({ model, symbol }) {
   }).filter(Boolean);
 
   return (
-    <div className="stc-fund-split">
+    <>
+      <ValuationCard symbol={symbol} wide />
+      <div className="stc-fund-split">
       <div className="stc-fund-list">
         <h3>{str.fundRows}</h3>
         {sections.map((section) => (
@@ -274,6 +277,7 @@ export default function FundExplorerLayout({ model, symbol }) {
           </div>
         </div>
       </div>
-    </div>
+      </div>
+    </>
   );
 }

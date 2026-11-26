@@ -69,6 +69,11 @@ function SeriesTooltip({ label, rows, side }) {
 
 const PLOT_H = 132;
 const PLOT_W = 320;
+// One x-axis label plus the gap that keeps it off its neighbour, at the 9.5px
+// monospace the axis is set in.
+// Bir x ekseni etiketi, arti onu komsusundan ayiran bosluk; eksenin dizildigi
+// 9,5px monospace olcusunde.
+const LABEL_PX = 46;
 
 // The plot is drawn at the width it actually gets: a viewBox scaled to fit a
 // fixed height would letterbox the chart inside a wider card.
@@ -185,6 +190,33 @@ export function BarChart({ values, columns, format, refValue, height = PLOT_H, w
   );
 }
 
+// The stretches of a series that actually have a value, each drawn as its own
+// line. One polyline over the lot would join the two sides of a gap with a
+// straight stretch, which reads as a value that was never there -- a P/E over
+// a loss-making year is not a number, and the chart has to show that hole. A
+// lone point between two gaps comes back as a one-point run and is drawn as a
+// dot, which a polyline cannot show.
+// Serinin gerçekten değeri olan parçaları, her biri kendi çizgisi olarak.
+// Hepsini tek bir polyline çizmek, boşluğun iki yakasını düz bir parçayla
+// birleştirir ve bu, hiç var olmamış bir değer gibi okunur -- zararla geçen
+// bir yılın F/K'sı bir sayı değildir, grafik o boşluğu göstermek zorunda. İki
+// boşluk arasında kalan tek nokta, tek noktalık parça olarak dönüyor ve nokta
+// olarak çiziliyor; polyline onu gösteremiyor.
+function runsOf(values) {
+  const runs = [];
+  let run = [];
+  values.forEach((value, at) => {
+    if (value == null) {
+      if (run.length) runs.push(run);
+      run = [];
+    } else {
+      run.push(at);
+    }
+  });
+  if (run.length) runs.push(run);
+  return runs;
+}
+
 export function LineChart({ series, columns, format, height = PLOT_H, width: fallback = PLOT_W, label, reference }) {
   const [hover, setHover] = useState(null);
   const [ref, width] = useWidth(fallback);
@@ -192,7 +224,19 @@ export function LineChart({ series, columns, format, height = PLOT_H, width: fal
   const axis = scaleOf(all, height);
   const plotWidth = width - 52;
   const x = (i) => (i / Math.max(columns.length - 1, 1)) * plotWidth;
-  const ticks = columns.length > 10 ? columns.map((c, i) => (i % 2 ? '' : c)) : columns;
+  // How many labels fit, not how many there are: the same chart is drawn
+  // across a wide pane and inside a narrow card, and a monthly series brings
+  // five or six dozen columns to both. LABEL_PX is what one label occupies
+  // with a gap beside it; below two labels the axis says nothing, so that is
+  // the floor.
+  // Kaç etiket olduğu değil, kaç tanesinin sığdığı: aynı grafik hem geniş
+  // panoda hem dar kartın içinde çiziliyor, aylık seri de ikisine birden beş
+  // altı düzine sütun getiriyor. LABEL_PX bir etiketin yanındaki boşlukla
+  // beraber kapladığı yer; iki etiketin altında eksen hiçbir şey söylemediği
+  // için taban orası.
+  const fits = Math.max(Math.floor(plotWidth / LABEL_PX), 2);
+  const stride = Math.ceil(columns.length / fits);
+  const ticks = stride > 1 ? columns.map((c, i) => (i % stride ? '' : c)) : columns;
 
   // The nearest period wins, not the one to the left: between two points the
   // cursor is read as asking about whichever is closer.
@@ -254,20 +298,26 @@ export function LineChart({ series, columns, format, height = PLOT_H, width: fal
             strokeDasharray="3 3"
           />
         )}
-        {series.map((s) => (
-          <polyline
-            key={s.name}
-            points={s.values
-              .map((v, i) => (v == null ? null : `${x(i).toFixed(1)},${axis.y(v).toFixed(1)}`))
-              .filter(Boolean)
-              .join(' ')}
-            fill="none"
-            stroke={s.color}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        ))}
+        {series.flatMap((s) =>
+          runsOf(s.values).map((run, i) => (
+            <polyline
+              key={`${s.name}-${i}`}
+              points={run.map((at) => `${x(at).toFixed(1)},${axis.y(s.values[at]).toFixed(1)}`).join(' ')}
+              fill="none"
+              stroke={s.color}
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          )),
+        )}
+        {series.flatMap((s) =>
+          runsOf(s.values)
+            .filter((run) => run.length === 1)
+            .map((run) => (
+              <circle key={`dot-${s.name}-${run[0]}`} cx={x(run[0])} cy={axis.y(s.values[run[0]])} r="2" fill={s.color} />
+            )),
+        )}
         {ends.map((end) => (
           <g key={`end-${end.name}`}>
             <circle cx={end.x} cy={end.y} r="4.5" fill={end.color} stroke="var(--panel-bg)" strokeWidth="2" />
@@ -320,14 +370,20 @@ export function LineChart({ series, columns, format, height = PLOT_H, width: fal
       {rows.length > 0 && (
         <SeriesTooltip label={columns[hover]} rows={rows} side={hover > columns.length / 2 ? 'left' : undefined} />
       )}
-      <div className="stc-fund-legend">
-        {series.map((s) => (
-          <span key={s.name}>
-            <i style={{ background: s.color }} />
-            {s.name}
-          </span>
-        ))}
-      </div>
+      {/* A single line needs no key: its end label names it, and the card
+          heading above it already does. */}
+      {/* Tek çizgi anahtar istemiyor: ucundaki etiket onu adlandırıyor,
+          üstündeki kart başlığı da zaten adlandırmış. */}
+      {series.length > 1 && (
+        <div className="stc-fund-legend">
+          {series.map((s) => (
+            <span key={s.name}>
+              <i style={{ background: s.color }} />
+              {s.name}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

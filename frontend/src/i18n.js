@@ -467,6 +467,8 @@ Sector weighted by company size: ${c.weighted} (${c.indexSymbol}: ${c.index})`,
       const suffix = tens >= 11 && tens <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][p % 10] ?? 'th');
       return `${p}${suffix} percentile`;
     },
+    fundBandSeriesNote: 'Monthly median of the daily readings; the dashed line is the median of the whole span.',
+    fundBandSeriesGap: 'The line breaks where the multiple had no value: a ratio over a loss, or over negative equity, is not a number.',
     fundPeBandTitle: 'P/E against its own history',
     fundPeBandNote: (years, restated) =>
       `Daily readings over ${years} years; the ends are the 5th and 95th percentile, the lighter block the middle half.`
@@ -997,6 +999,8 @@ Fark: ${c.diff}
     fundBandTitle: 'Oran bantları',
     fundBandNote: 'Bugünkü rakamın satırın kendi geçmişindeki yeri. Açık blok ortadaki yarı.',
     fundBandPercentile: (p) => `${p}. yüzdelik`,
+    fundBandSeriesNote: 'Günlük okumaların aylık medyanı; kesik çizgi bütün dönemin medyanı.',
+    fundBandSeriesGap: 'Çarpanın değeri olmadığı yerde çizgi kesiliyor: zarara ya da negatif özkaynağa bölünen oran bir sayı değil.',
     fundPeBandTitle: 'F/K kendi geçmişine karşı',
     fundPeBandNote: (years, restated) =>
       `${years} yılın günlük okumaları; uçlar %5 ve %95 yüzdelikleri, açık blok ortadaki yarı.`
