@@ -14,3 +14,4 @@ backend/data/fundamentals.db*
 backend/data/portfolio.db*
 backend/data/notes.db*
 backend/data/squeeze_scan.json
+backend/data/drawdown_scan.json

@@ -239,11 +239,21 @@ def _three(market_cap: float, net_debt: float | None, figures: dict) -> dict:
     }
 
 
-def ratios(symbol: str, refresh: bool = False) -> dict:
+def ratios(symbol: str, refresh: bool = False, market: dict | None = None) -> dict:
     """
     The three valuation ratios for one symbol, with the figures behind them.
 
+    `market` lets a caller that already holds the price and market cap hand
+    them in, in the shape quote() returns: a scan over hundreds of symbols
+    gets both from a single screener request, and the per-symbol quote call is
+    what makes this slow.
+
     Bir sembol için üç değerleme rasyosu ve arkasındaki rakamlar.
+
+    `market`, fiyatı ve piyasa değerini zaten elinde tutan bir çağıranın
+    bunları quote()'un döndürdüğü biçimde geçirmesini sağlıyor: yüzlerce
+    sembolü tarayan bir iş ikisini de tek screener isteğinden alıyor ve bunu
+    yavaşlatan şey sembol başına atılan quote çağrısı.
     """
     symbol = symbol.upper()
     statements = quarterly(
@@ -259,7 +269,7 @@ def ratios(symbol: str, refresh: bool = False) -> dict:
         }
 
     items = statements["items"]
-    market = quote(symbol)
+    market = market or quote(symbol)
     if market is None:
         return {
             "symbol": symbol,

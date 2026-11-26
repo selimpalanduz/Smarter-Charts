@@ -26,6 +26,7 @@ import ReactionProfileWidget from './ReactionProfileWidget.jsx';
 import AnchorsWidget from './AnchorsWidget.jsx';
 import AnchorScanWidget from './AnchorScanWidget.jsx';
 import SqueezeScanWidget from './SqueezeScanWidget.jsx';
+import DrawdownScanWidget from './DrawdownScanWidget.jsx';
 import SectorHeatWidget from './SectorHeatWidget.jsx';
 import NotesPanel from './NotesPanel.jsx';
 import { API_BASE } from './config.js';
@@ -4040,6 +4041,8 @@ function App() {
               <AnchorScanWidget onSelectSymbol={handleSelectScanSymbol} />
               <div className="stc-panel-rule" />
               <SqueezeScanWidget onSelectSymbol={handleSelectScanSymbol} />
+              <div className="stc-panel-rule" />
+              <DrawdownScanWidget onSelectSymbol={handleSelectScanSymbol} />
             </div>
 
             <div className="stc-tabpanel" role="tabpanel" hidden={sidebarTab !== 'context'}>

@@ -20,6 +20,7 @@ from portfolio.router import router as portfolio_router
 from notes.router import router as notes_router
 import anchor_scanner
 import cache_warmer
+import drawdown
 import squeeze
 
 app = FastAPI()
@@ -86,6 +87,21 @@ def get_squeeze_scan(start: bool = False, mode: str = "percentile", percentile: 
         return squeeze.get_scan(start=start, mode=mode, percentile=percentile)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/api/scan/drawdown")
+def get_drawdown_scan(start: bool = False):
+    """
+    Every stock below its high, over all four windows, with its multiples; the
+    panel filters these rows itself.
+
+    Zirvesinin altındaki her hisse, dört pencere birden, çarpanlarıyla; panel
+    bu satırları kendi filtreliyor.
+    """
+    try:
+        return drawdown.get_scan(start=start)
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e))
 
