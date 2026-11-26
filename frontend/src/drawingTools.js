@@ -501,12 +501,46 @@ export class SRZonePrimitive {
   }
 }
 
+// The line's own price, shown on the price axis where it sits.
+// Çizginin fiyatı, durduğu yerde fiyat ekseninde.
+class HorizontalLineAxisView {
+  constructor(source) {
+    this._source = source;
+  }
+  _y() {
+    const series = this._source._series;
+    return series ? series.priceToCoordinate(this._source._price) : null;
+  }
+  coordinate() {
+    const y = this._y();
+    return y == null ? -1000 : y;
+  }
+  text() {
+    const series = this._source._series;
+    if (!series) return '';
+    return series.priceFormatter().format(this._source._price);
+  }
+  textColor() {
+    return colors().chartBg;
+  }
+  backColor() {
+    return this._source._options.color ?? colors().drawing;
+  }
+  visible() {
+    return this._y() != null;
+  }
+  tickVisible() {
+    return true;
+  }
+}
+
 export class HorizontalLinePrimitive {
   constructor(price, options = {}) {
     this._price = price;
     this._options = { lineWidth: 1, ...options };
     this._selected = false;
     this._paneViews = [new BasePaneView(this)];
+    this._axisViews = [new HorizontalLineAxisView(this)];
     this._chart = null;
     this._series = null;
     this._requestUpdate = null;
@@ -526,6 +560,9 @@ export class HorizontalLinePrimitive {
   }
   paneViews() {
     return this._paneViews;
+  }
+  priceAxisViews() {
+    return this._axisViews;
   }
   setSelected(selected) {
     this._selected = selected;
