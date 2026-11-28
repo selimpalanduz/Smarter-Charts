@@ -53,6 +53,14 @@ export const PatternIcon = (p) => (
     <path d="M20.2 19.2L22 21" />
   </Icon>
 );
+// A bar with a plus: record a trade on this candle.
+// Artılı bir bar: bu mumda bir işlem kaydet.
+export const TradeAddIcon = (p) => (
+  <Icon {...p}>
+    <path d="M7 4v16M4 8h6M4 16h6" />
+    <path d="M16 9v8M13 13h6" />
+  </Icon>
+);
 export const ExtendLeftIcon = (p) => (
   <Icon {...p}>
     <path d="M21 12H4" />

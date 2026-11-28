@@ -20,6 +20,7 @@ import SymbolPicker from './SymbolPicker.jsx';
 import FundamentalsView from './FundamentalsView.jsx';
 import PortfolioView from './PortfolioView.jsx';
 import { fetchMarks } from './portfolioApi.js';
+import TradeTicket from './TradeTicket.jsx';
 import VolumeScanWidget from './VolumeScanWidget.jsx';
 import PatternSearchWidget from './PatternSearchWidget.jsx';
 import MoveReasonsWidget from './MoveReasonsWidget.jsx';
@@ -41,6 +42,7 @@ import {
   HorizontalLineIcon,
   RectangleIcon,
   PatternIcon,
+  TradeAddIcon,
   FibonacciIcon,
   ExtendLeftIcon,
   ExtendRightIcon,
@@ -502,6 +504,11 @@ const DRAWING_TOOLS = [
   { id: 'rectangle', clicksNeeded: 2, key: 'R' },
   { id: 'fib', clicksNeeded: 2, key: 'F' },
   { id: 'pattern', clicksNeeded: 2, key: 'P' },
+  // Not a drawing: one click on a bar opens the ticket that records a trade on
+  // it. It sits with the tools because arming-then-clicking is what it is.
+  // Çizim değil: bir bara tek tıklama, o barda bir işlem kaydeden fişi açıyor.
+  // Araçların arasında duruyor, çünkü yaptığı şey kur-sonra-tıkla.
+  { id: 'trade', clicksNeeded: 1, key: 'A' },
 ];
 
 const TWO_POINT_TOOLS = ['trendline', 'rectangle', 'fib', 'pattern'];
@@ -511,6 +518,7 @@ const TOOL_ICONS = {
   rectangle: RectangleIcon,
   fib: FibonacciIcon,
   pattern: PatternIcon,
+  trade: TradeAddIcon,
 };
 // Pattern search has no primitive of its own; it borrows the rectangle to show
 // the span being searched.
@@ -1235,6 +1243,9 @@ function App() {
   const marksRef = useRef(null);
   const marksVisibleRef = useRef(true);
   const [tradeTip, setTradeTip] = useState(null);
+  const [tradeTicket, setTradeTicket] = useState(null);
+  const tradeTicketRef = useRef(null);
+  const isIndexRef = useRef(false);
   const [maConfig, setMaConfig] = useState(loadMaConfig);
   const maConfigRef = useRef(maConfig);
   const [moveDetail, setMoveDetail] = useState(null);
@@ -1293,6 +1304,11 @@ function App() {
   const availablePresets = isIndex
     ? PRESETS.filter((preset) => !preset.groups.some((id) => STOCK_ONLY_GROUPS.includes(id)))
     : PRESETS;
+  // An index cannot be bought, so the ticket's tool leaves the rail on one
+  // rather than sitting there opening a form that could never be saved.
+  // Endeks alınamıyor; o yüzden fişin aracı endekste şeritten çıkıyor, hiç
+  // kaydedilemeyecek bir formu açan düğme olarak durmak yerine.
+  const railTools = isIndex ? DRAWING_TOOLS.filter((t) => t.id !== 'trade') : DRAWING_TOOLS;
   const panelSections = PANEL_SECTIONS.map((section) => ({
     ...section,
     groups: section.groups.filter((g) => availableGroups.some((a) => a.id === g.id)),
@@ -1302,6 +1318,19 @@ function App() {
     activeToolRef.current = activeTool;
   }, [activeTool]);
 
+  useEffect(() => {
+    tradeTicketRef.current = tradeTicket;
+  }, [tradeTicket]);
+
+  // The symbol's kind resolves after the list arrives, while the chart's click
+  // handler is captured once when the chart is built. Through a ref the index
+  // guard is never the stale value from that moment.
+  // Sembolün türü liste geldikten sonra çözülüyor, grafiğin tıklama işleyicisi
+  // ise grafik kurulurken bir kez yakalanıyor. Ref üzerinden endeks koşulu, o
+  // andaki bayat değer olmuyor.
+  useEffect(() => {
+    isIndexRef.current = isIndex;
+  }, [isIndex]);
 
   // The keydown listener is installed once, so the 1-4 keys read the panel's
   // state through refs rather than a stale closure.
@@ -1832,6 +1861,12 @@ function App() {
     const price = series.coordinateToPrice(param.point.y);
     if (price === null) return;
 
+    if (tool === 'trade') {
+      openTradeTicket(param);
+      setActiveTool(null);
+      return;
+    }
+
     if (tool === 'horizontal') {
       const primitive = new HorizontalLinePrimitive(price);
       primitive.setColor(drawColorRef.current);
@@ -1866,6 +1901,42 @@ function App() {
     series.attachPrimitive(primitive);
     drawingsRef.current.push(primitive);
     setActiveTool(null);
+  }
+
+  // Builds the ticket from a point on the chart. The bar is what the date and
+  // the four quick prices come from, so a point with no bar under it opens
+  // nothing — there is no day to file the trade under.
+  // Fişi grafikteki bir noktadan kuruyor. Tarih ve dört hızlı fiyat barın
+  // kendisinden geliyor; altında bar olmayan bir nokta hiçbir şey açmıyor,
+  // çünkü işlemin yazılacağı bir gün yok.
+  function openTradeTicket(param) {
+    const series = seriesMapRef.current.candle;
+    if (!series || !param.point || !param.time || isIndexRef.current) return;
+    const date = timeToISO(param.time);
+    const bar = loadedDataRef.current.find((row) => dateOf(row) === date);
+    const price = series.coordinateToPrice(param.point.y);
+    if (!bar || date == null || price == null) return;
+    setTradeTip(null);
+    setTradeTicket({ x: param.point.x, y: param.point.y, date, price, bar });
+  }
+
+  // The saved trade has to show up as a marker straight away, otherwise the
+  // ticket closes onto a chart that looks unchanged.
+  // Kaydedilen işlem hemen bir işaret olarak görünmek zorunda, yoksa fiş hiç
+  // değişmemiş görünen bir grafiğin üstüne kapanıyor.
+  async function handleTradeSaved() {
+    setTradeTicket(null);
+    // Turned back on if it was off: a save whose marker stays hidden looks like
+    // a save that did not happen.
+    // Kapalıysa yeniden açılıyor: işareti gizli kalan bir kayıt, olmamış bir
+    // kayıt gibi görünüyor.
+    if (!marksVisibleRef.current) {
+      marksVisibleRef.current = true;
+      setVisibility((prev) => ({ ...prev, trades: true }));
+    }
+    const data = await fetchMarks(symbol).catch(() => null);
+    marksRef.current = data?.trades?.length ? data.trades : null;
+    refreshMarkers();
   }
 
   function clearPatternHighlight() {
@@ -1951,6 +2022,14 @@ function App() {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       if (e.key === 'Escape') {
+        // While the ticket is open Esc is the ticket's, even from inside one of
+        // its own inputs: closing it is what Esc is for there.
+        // Fiş açıkken Esc fişin, kendi alanlarının içinden bile: oradaki Esc'in
+        // işi onu kapatmak.
+        if (tradeTicketRef.current) {
+          setTradeTicket(null);
+          return;
+        }
         if (isTyping()) {
           document.activeElement.blur();
         } else if (activeToolRef.current) {
@@ -2160,6 +2239,14 @@ function App() {
         });
 
         chart.subscribeClick(handleChartClick);
+        // The second way in. Only with no tool armed, so it cannot cut across a
+        // two-click drawing whose clicks happen to land fast.
+        // İkinci giriş yolu. Yalnızca elde araç yokken; böylece tıklamaları hızlı
+        // düşen iki tıklamalık bir çizimin arasına giremiyor.
+        chart.subscribeDblClick((param) => {
+          if (activeToolRef.current) return;
+          openTradeTicket(param);
+        });
         chart.subscribeCrosshairMove(handleDragHover);
 
         // The chart is already up from the cache; the backend is fetching the
@@ -2309,6 +2396,7 @@ function App() {
       setMoveDetail(null);
       marksRef.current = null;
       setTradeTip(null);
+      setTradeTicket(null);
       patternHighlightRef.current = null;
       patternRequestRef.current += 1;
       setPatternSearch(null);
@@ -3798,7 +3886,7 @@ function App() {
             <RailButton label={str.cursor} shortcut="Esc" active={!activeTool} onClick={() => handleSelectTool(null)}>
               <CursorIcon />
             </RailButton>
-            {DRAWING_TOOLS.map((tool) => {
+            {railTools.map((tool) => {
               const ToolIcon = TOOL_ICONS[tool.id];
               return (
                 <RailButton
@@ -4033,6 +4121,17 @@ function App() {
               </div>
             )}
 
+            {tradeTicket && (
+              <TradeTicket
+                symbol={symbol}
+                ticket={tradeTicket}
+                str={str}
+                width={chartContainerRef.current?.clientWidth ?? 0}
+                height={chartContainerRef.current?.clientHeight ?? 0}
+                onClose={() => setTradeTicket(null)}
+                onSaved={handleTradeSaved}
+              />
+            )}
           </main>
 
           <aside className="stc-sidebar" style={{ display: sidebarOpen ? 'flex' : 'none' }}>
