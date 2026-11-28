@@ -119,6 +119,20 @@ def remove_trade(trade_id: int):
     return {"deleted": trade_id}
 
 
+@router.get("/marks/{symbol}")
+def list_marks(symbol: str):
+    """One symbol's trades, adjusted, for the chart to mark them on the candles.
+
+    A symbol with no trades gets an empty list rather than a 404: the chart
+    asks for every symbol it opens, and "you never traded this" is an answer,
+    not a failure.
+    """
+    try:
+        return {"symbol": symbol.upper(), "trades": performance.marks(symbol)}
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
 @router.get("/actions/{symbol}")
 def list_actions(symbol: str):
     """Dividends and capital changes for one symbol, fetched plus hand-entered."""

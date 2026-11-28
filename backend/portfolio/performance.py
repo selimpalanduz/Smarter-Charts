@@ -390,6 +390,40 @@ def _totals(rows: list[dict]) -> dict:
     return out
 
 
+def marks(symbol: str) -> list[dict]:
+    """One symbol's own trades in adjusted units, for the chart's markers.
+
+    The chart draws the adjusted series, so a trade made before a bonus issue
+    has to go through the same factor as the candles before its marker can sit
+    on the price it was actually filled at. The raw trade list is what the
+    user typed; this is where that typing lands on the chart.
+
+    Tek sembolun kendi islemleri, duzeltilmis birimde, grafigin isaretleri
+    icin.
+
+    Grafik duzeltilmis seriyi ciziyor; bu yuzden bedelsizden once yapilan bir
+    islem, isareti gercekten gerceklestigi fiyatin uzerine oturabilmek icin
+    mumlarla ayni carpandan gecmek zorunda. Ham islem listesi kullanicinin
+    yazdigi sey; burasi o yazinin grafikte dustugu yer.
+    """
+    rows = store.trades(symbol)
+    if not rows:
+        return []
+    bonus = actions_mod.bonus_events(symbol)
+    return [
+        {
+            "id": t["id"],
+            "date": t["date"],
+            "side": t["side"],
+            "shares": t["shares_adj"],
+            "price": t["price_adj"],
+            "fee": t["fee"] or 0.0,
+            "note": t["note"],
+        }
+        for t in _adjusted_trades(rows, bonus)
+    ]
+
+
 def overview(benchmark: str | None = None) -> dict:
     all_trades = store.trades()
     if not all_trades:

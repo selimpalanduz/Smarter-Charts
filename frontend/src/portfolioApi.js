@@ -23,6 +23,14 @@ export function fetchTrades(symbol) {
   return send(symbol ? `/trades?symbol=${encodeURIComponent(symbol)}` : '/trades');
 }
 
+// The chart's markers: the same trades, already divided through the bonus
+// factors the candles carry, so a marker sits on the price it really filled at.
+// Grafiğin işaretleri: aynı işlemler, mumların taşıdığı bedelsiz çarpanlarından
+// geçirilmiş hâlde; işaret gerçekten gerçekleştiği fiyata oturuyor.
+export function fetchMarks(symbol) {
+  return send(`/marks/${encodeURIComponent(symbol)}`);
+}
+
 export function addTrade(trade) {
   return send('/trades', {
     method: 'POST',

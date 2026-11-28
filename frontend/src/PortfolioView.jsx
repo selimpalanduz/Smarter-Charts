@@ -576,7 +576,7 @@ function ActionForm({ onSaved, str }) {
   );
 }
 
-function PortfolioView() {
+function PortfolioView({ onOpenChart }) {
   const str = useT();
   const locale = str.locale;
   const [benchmark, setBenchmark] = useState(DEFAULT_BENCHMARK);
@@ -698,7 +698,16 @@ function PortfolioView() {
             <tbody>
               {data.positions.map((p) => (
                 <tr key={p.symbol}>
-                  <th scope="row">{p.symbol}</th>
+                  <th scope="row">
+                    <button
+                      type="button"
+                      className="stc-pf-symlink"
+                      onClick={() => onOpenChart?.(p.symbol)}
+                      title={str.pfOpenChart(p.symbol)}
+                    >
+                      {p.symbol}
+                    </button>
+                  </th>
                   <td>{money(p.shares, locale, 2)}</td>
                   <td>{money(p.avg_cost, locale, 2)}</td>
                   <td>{money(p.price, locale, 2)}</td>
@@ -1012,6 +1021,24 @@ const PORTFOLIO_CSS = `
     border-top: 1px solid var(--separator-hover, var(--panel-border));
     border-bottom: none;
     font-weight: 600;
+  }
+  /* The ticker is a button so the keyboard reaches it, but it has to read as
+     the ticker it was before, not as a control sitting in a table cell. */
+  .stc-pf-symlink {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+    text-decoration: underline;
+    text-decoration-color: var(--text-dim);
+    text-underline-offset: 3px;
+  }
+  .stc-pf-symlink:hover,
+  .stc-pf-symlink:focus-visible {
+    color: var(--accent);
+    text-decoration-color: currentColor;
   }
   .stc-pf-pctcell {
     display: inline-block;

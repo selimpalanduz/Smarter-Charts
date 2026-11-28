@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import {
   createChart,
   CandlestickSeries,
@@ -19,6 +19,7 @@ import {
 import SymbolPicker from './SymbolPicker.jsx';
 import FundamentalsView from './FundamentalsView.jsx';
 import PortfolioView from './PortfolioView.jsx';
+import { fetchMarks } from './portfolioApi.js';
 import VolumeScanWidget from './VolumeScanWidget.jsx';
 import PatternSearchWidget from './PatternSearchWidget.jsx';
 import MoveReasonsWidget from './MoveReasonsWidget.jsx';
@@ -309,6 +310,7 @@ const OVERLAY_GROUPS = [
   { id: 'earnings', keys: [] },
   { id: 'moves', keys: [] },
   { id: 'anchors', keys: [] },
+  { id: 'trades', keys: [] },
 ];
 
 // Groups that get their OWN dedicated pane. This array's order is the fixed
@@ -469,7 +471,7 @@ const NEUTRAL_SWATCH = 'var(--text-dim)';
 // hareketi açıklayan KAP bildirimleri ve iki değerleme paneli. Endeksin
 // hiçbiri yok; bu yüzden endekste hiçbir şey çizmeyen düğmeler olarak
 // durmak yerine panelden çıkıyorlar.
-const STOCK_ONLY_GROUPS = ['pe', 'pb', 'earnings', 'moves'];
+const STOCK_ONLY_GROUPS = ['pe', 'pb', 'earnings', 'moves', 'trades'];
 
 // The visibility map a symbol of this kind can actually honour. The chart is
 // built from this rather than from the raw map: an index built from the raw
@@ -488,7 +490,7 @@ function visibilityFor(kind, vis) {
   return next;
 }
 
-const OTHER_TOOL_IDS = ['srZones', 'autoFib', 'costProfile', 'earnings', 'moves', 'anchors'];
+const OTHER_TOOL_IDS = ['srZones', 'autoFib', 'costProfile', 'earnings', 'moves', 'anchors', 'trades'];
 const PANEL_SECTIONS = [
   { titleKey: 'sectionIndicators', groups: TOGGLE_GROUPS.filter((g) => !OTHER_TOOL_IDS.includes(g.id)) },
   { titleKey: 'sectionOther', groups: TOGGLE_GROUPS.filter((g) => OTHER_TOOL_IDS.includes(g.id)) },
@@ -703,7 +705,7 @@ async function fetchMoves(symbol) {
 
 // Earnings and sharp-move markers share one plugin so they stack instead of overlapping.
 // Bilanço ve sert hareket işaretleri üst üste binmesin diye tek eklentiyi paylaşır.
-function applyMarkers(markersPlugin, { earningsData, earningsVisible, movesData, movesVisible, rows, crossVisible, str }) {
+function applyMarkers(markersPlugin, { earningsData, earningsVisible, movesData, movesVisible, marksData, marksVisible, rows, crossVisible, str }) {
   if (!markersPlugin) return;
   const markers = [];
   if (crossVisible) {
@@ -738,6 +740,28 @@ function applyMarkers(markersPlugin, { earningsData, earningsVisible, movesData,
         shape: up ? 'arrowUp' : 'arrowDown',
         color: up ? colors().up : colors().down,
         text: count > 0 ? String(count) : '',
+      });
+    });
+  }
+  // The only price-anchored markers here: a trade's whole point is the price it
+  // filled at, so it sits on the candle at that level, not above or below the
+  // bar like an event. Filtered to bars we have — refreshMarkers runs again on
+  // every history chunk, so a marker shows up as soon as its bar does.
+  // Fiyata bağlı tek işaretler bunlar: bir işlemin bütün meselesi gerçekleştiği
+  // fiyat, o yüzden bir olay gibi barın altına değil mumun o seviyesine
+  // oturuyor. Elimizdeki barlara süzülüyor — refreshMarkers her geçmiş
+  // parçasında tekrar çalıştığı için işaret, barı gelir gelmez çıkıyor.
+  if (marksVisible && marksData) {
+    const bars = new Set((rows || []).map(dateOf));
+    marksData.filter((trade) => bars.has(trade.date)).forEach((trade) => {
+      const buy = trade.side === 'buy';
+      markers.push({
+        time: trade.date,
+        position: 'atPriceMiddle',
+        price: trade.price,
+        shape: buy ? 'arrowUp' : 'arrowDown',
+        color: buy ? colors().up : colors().down,
+        text: formatShares(trade.shares),
       });
     });
   }
@@ -842,6 +866,17 @@ function RelativeStrengthBadge({ data, str }) {
 function signed(value, digits = 2) {
   if (value == null) return '-';
   return `${value > 0 ? '+' : ''}${value.toFixed(digits)}`;
+}
+
+// Adjusted units, so a pre-bonus lot is no longer round. Decimals only if any.
+// Düzeltilmiş birim; bedelsizden önceki parti artık yuvarlak değil. Ondalık varsa.
+function formatShares(value) {
+  const rounded = Math.round(value * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2);
+}
+
+function formatPrice(value) {
+  return value.toFixed(2);
 }
 
 function formatVolume(value) {
@@ -1164,9 +1199,16 @@ function App() {
   const [lang, setLang] = useState('en');
   const langRef = useRef(lang);
   const str = STRINGS[lang];
-  // Everything starts hidden; the user turns on what they need.
-  // Her şey kapalı başlar; kullanıcı ihtiyacı olanı açar.
-  const [visibility, setVisibility] = useState(() => Object.fromEntries(TOGGLE_GROUPS.map((g) => [g.id, false])));
+  // Everything starts hidden; the user turns on what they need. Own trades are
+  // the exception — they only draw on a symbol the user actually traded, so
+  // there is nothing to hide from anyone else.
+  // Her şey kapalı başlar; kullanıcı ihtiyacı olanı açar. Kendi işlemleri
+  // istisna — yalnızca gerçekten işlem yapılmış bir sembolde çiziliyor,
+  // dolayısıyla kimseden saklanacak bir şey yok.
+  const [visibility, setVisibility] = useState(() => ({
+    ...Object.fromEntries(TOGGLE_GROUPS.map((g) => [g.id, false])),
+    trades: true,
+  }));
 
   const peBandRef = useRef(null);
   const pbBandRef = useRef(null);
@@ -1190,6 +1232,9 @@ function App() {
   const movesRef = useRef(null);
   const movesVisibleRef = useRef(true);
   const crossVisibleRef = useRef(false);
+  const marksRef = useRef(null);
+  const marksVisibleRef = useRef(true);
+  const [tradeTip, setTradeTip] = useState(null);
   const [maConfig, setMaConfig] = useState(loadMaConfig);
   const maConfigRef = useRef(maConfig);
   const [moveDetail, setMoveDetail] = useState(null);
@@ -1257,6 +1302,7 @@ function App() {
     activeToolRef.current = activeTool;
   }, [activeTool]);
 
+
   // The keydown listener is installed once, so the 1-4 keys read the panel's
   // state through refs rather than a stale closure.
   // Tuş dinleyicisi bir kez kuruluyor; 1-4 tuşları panelin durumunu eski bir
@@ -1322,6 +1368,17 @@ function App() {
     setSymbol(sym);
   }
 
+  // A position in the portfolio table is a link to its own chart: the symbol
+  // loads and the screen switches, so the trades marked on the candles are the
+  // ones from the row that was clicked.
+  // Portföy tablosundaki bir pozisyon kendi grafiğine bir bağlantı: sembol
+  // yükleniyor ve ekran değişiyor, böylece mumlarda işaretli işlemler tıklanan
+  // satırın işlemleri oluyor.
+  function handleOpenChart(sym) {
+    setSymbol(sym);
+    setView('chart');
+  }
+
   function handleToggle(groupId) {
     const nextVisible = !visibility[groupId];
     const newVisibility = { ...visibility, [groupId]: nextVisible };
@@ -1378,13 +1435,16 @@ function App() {
       return;
     }
 
-    if (groupId === 'earnings' || groupId === 'moves') {
+    if (groupId === 'earnings' || groupId === 'moves' || groupId === 'trades') {
       if (groupId === 'earnings') {
         earningsVisibleRef.current = nextVisible;
         if (!nextVisible) setEarningsTip(null);
-      } else {
+      } else if (groupId === 'moves') {
         movesVisibleRef.current = nextVisible;
         if (!nextVisible) setMoveDetail(null);
+      } else {
+        marksVisibleRef.current = nextVisible;
+        if (!nextVisible) setTradeTip(null);
       }
       refreshMarkers();
       return;
@@ -1425,10 +1485,12 @@ function App() {
     setMaVisible(newVisibility.ma);
     earningsVisibleRef.current = newVisibility.earnings;
     movesVisibleRef.current = newVisibility.moves;
+    marksVisibleRef.current = newVisibility.trades;
     crossVisibleRef.current = newVisibility.maCross;
     refreshMarkers();
     if (!newVisibility.earnings) setEarningsTip(null);
     if (!newVisibility.moves) setMoveDetail(null);
+    if (!newVisibility.trades) setTradeTip(null);
 
     const chart = chartRef.current;
     if (chart) {
@@ -1481,6 +1543,8 @@ function App() {
       earningsVisible: earningsVisibleRef.current,
       movesData: movesRef.current,
       movesVisible: movesVisibleRef.current,
+      marksData: marksRef.current,
+      marksVisible: marksVisibleRef.current,
       rows: loadedDataRef.current,
       crossVisible: crossVisibleRef.current,
       str: STRINGS[langRef.current],
@@ -2077,6 +2141,7 @@ function App() {
         earningsMarkersRef.current = createSeriesMarkers(seriesMapRef.current.candle, []);
         earningsVisibleRef.current = shown.earnings;
         movesVisibleRef.current = shown.moves;
+        marksVisibleRef.current = shown.trades;
         anchorsVisibleRef.current = shown.anchors;
         crossVisibleRef.current = shown.maCross;
         refreshMarkers();
@@ -2130,6 +2195,17 @@ function App() {
             refreshMarkers();
           })
           .catch(() => {});
+        // Own trades on this symbol. Background like the rest: no trades here is
+        // the common case and the chart must not wait to find that out.
+        // Bu sembolde kendi işlemleri. Gerisi gibi arka planda: burada işlem
+        // olmaması olağan durum, grafik bunu öğrenmeyi beklemesin.
+        fetchMarks(symbol)
+          .then((data) => {
+            if (cancelled) return;
+            marksRef.current = data?.trades?.length ? data.trades : null;
+            refreshMarkers();
+          })
+          .catch(() => {});
         fetchAnchors(symbol)
           .then((data) => {
             if (cancelled) return;
@@ -2149,6 +2225,25 @@ function App() {
             return;
           }
           setEarningsTip({ x: param.point.x, y: param.point.y, event: ev });
+        });
+
+        // Read off marksRef, not a map built here: the trades arrive after this
+        // subscription. The tip hangs off the marker, not the cursor, so it does
+        // not land on the earnings tip when both fall on one day.
+        // Burada kurulan haritadan değil marksRef'ten okunuyor: işlemler bu
+        // abonelikten sonra geliyor. İpucu imlece değil işarete asılı; ikisi aynı
+        // güne düştüğünde bilanço ipucunun üstüne binmiyor.
+        chart.subscribeCrosshairMove((param) => {
+          const date = marksVisibleRef.current && param.time && param.point ? timeToISO(param.time) : null;
+          const hits = date ? (marksRef.current || []).filter((t) => t.date === date) : [];
+          const candle = seriesMapRef.current.candle;
+          const x = hits.length ? chart.timeScale().timeToCoordinate(param.time) : null;
+          const y = hits.length ? candle?.priceToCoordinate(hits[0].price) : null;
+          if (x == null || y == null) {
+            setTradeTip((prev) => (prev ? null : prev));
+            return;
+          }
+          setTradeTip({ x, y, date, trades: hits });
         });
 
         // Daily % change of the hovered bar, excluding the last bar.
@@ -2212,6 +2307,8 @@ function App() {
       setRelStrength(null);
       movesRef.current = null;
       setMoveDetail(null);
+      marksRef.current = null;
+      setTradeTip(null);
       patternHighlightRef.current = null;
       patternRequestRef.current += 1;
       setPatternSearch(null);
@@ -3894,6 +3991,48 @@ function App() {
                 </span>
               </div>
             )}
+
+            {tradeTip && (
+              <div
+                className="stc-header"
+                style={{
+                  position: 'absolute',
+                  left: Math.max(8, Math.min(tradeTip.x + 14, (chartContainerRef.current?.clientWidth ?? 0) - 230)),
+                  top: Math.max(8, tradeTip.y - 18),
+                  zIndex: 30,
+                  flexDirection: 'column',
+                  alignItems: 'flex-start',
+                  gap: '3px',
+                  padding: '10px 12px',
+                  width: '210px',
+                  fontSize: '12px',
+                  color: 'var(--text)',
+                  pointerEvents: 'none',
+                }}
+              >
+                <strong style={{ fontSize: '13px', color: 'var(--text-strong)' }}>
+                  {formatDateTR(tradeTip.date)}
+                </strong>
+                {tradeTip.trades.map((trade) => (
+                  <Fragment key={trade.id}>
+                    <span style={{ color: trade.side === 'buy' ? colors().up : colors().down }}>
+                      {str.tradeMarkerLine(
+                        trade.side === 'buy' ? str.tradeBuy : str.tradeSell,
+                        formatShares(trade.shares),
+                        formatPrice(trade.price)
+                      )}
+                    </span>
+                    {trade.fee > 0 && (
+                      <span style={{ color: 'var(--text-dim)' }}>{str.tradeFee(formatPrice(trade.fee))}</span>
+                    )}
+                    {trade.note && (
+                      <span style={{ color: 'var(--text-dim)' }}>{trade.note}</span>
+                    )}
+                  </Fragment>
+                ))}
+              </div>
+            )}
+
           </main>
 
           <aside className="stc-sidebar" style={{ display: sidebarOpen ? 'flex' : 'none' }}>
@@ -4102,7 +4241,7 @@ function App() {
         </div>
 
         {view === 'fundamentals' && <FundamentalsView symbol={symbol} />}
-        {view === 'portfolio' && <PortfolioView />}
+        {view === 'portfolio' && <PortfolioView onOpenChart={handleOpenChart} />}
 
         <footer className="stc-statusbar">
           <span>
