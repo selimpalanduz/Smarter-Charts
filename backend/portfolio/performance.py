@@ -390,7 +390,51 @@ def _totals(rows: list[dict]) -> dict:
     return out
 
 
-def marks(symbol: str) -> list[dict]:
+def _position_row(symbol: str, rows: list[dict], pos: dict, divs: list[dict], price: float | None) -> dict:
+    """One symbol's position as the screens state it.
+
+    The portfolio table and the chart's position strip both come through here,
+    so the return and the base it divides by are defined once. Pulled out of
+    the overview's loop when the strip was added, unchanged.
+
+    Tek sembolun pozisyonu, ekranlarin soyledigi bicimde.
+
+    Portfoy tablosu da grafigin pozisyon seridi de buradan geciyor; boylece
+    getiri ve boldugu taban bir kez tanimli. Serit eklenirken ozetin
+    dongusunden cikarildi, degistirilmeden.
+    """
+    value = pos["shares"] * price if price is not None else None
+    dividend_total = sum(d["amount"] for d in divs)
+    unrealized = (value - pos["cost"]) if value is not None else None
+    total = None if unrealized is None else unrealized + pos["realized"] + dividend_total
+    # Every percentage on this screen divides by what was paid in, never
+    # by the cost of what is still held: the benchmark can only be
+    # compared against a base it shares, and a sold-out position has a
+    # cost of zero while the money it was bought with was still spent.
+    # Bu ekrandaki her yuzde odenen paraya bolunuyor, elde kalanin
+    # maliyetine degil: olcut ancak paylastigi bir tabana karsi
+    # kiyaslanabilir, ve tamamen satilmis bir pozisyonun maliyeti sifirken
+    # onu alirken harcanan para yine de harcanmistir.
+    basis = pos["paid_in"] if pos["paid_in"] > 1e-9 else 0.0
+    return {
+        "symbol": symbol,
+        "shares": pos["shares"],
+        "cost": pos["cost"],
+        "paid_in": pos["paid_in"],
+        "avg_cost": (pos["cost"] / pos["shares"]) if pos["shares"] > 1e-9 else None,
+        "price": price,
+        "value": value,
+        "unrealized": unrealized,
+        "realized": pos["realized"],
+        "dividends": dividend_total,
+        "fees": pos["fees"],
+        "total_return": total,
+        "total_return_pct": (total / basis * 100) if total is not None and basis else None,
+        "trade_count": len(rows),
+    }
+
+
+def marks(symbol: str) -> dict:
     """One symbol's own trades in adjusted units, for the chart's markers.
 
     The chart draws the adjusted series, so a trade made before a bonus issue
@@ -408,20 +452,35 @@ def marks(symbol: str) -> list[dict]:
     """
     rows = store.trades(symbol)
     if not rows:
-        return []
-    bonus = actions_mod.bonus_events(symbol)
-    return [
-        {
-            "id": t["id"],
-            "date": t["date"],
-            "side": t["side"],
-            "shares": t["shares_adj"],
-            "price": t["price_adj"],
-            "fee": t["fee"] or 0.0,
-            "note": t["note"],
-        }
-        for t in _adjusted_trades(rows, bonus)
-    ]
+        return {"trades": [], "position": None}
+    today = _today()
+    action_rows = actions_mod.actions(symbol)
+    bonus = actions_mod.bonus_events(symbol, action_rows)
+    trades_adj = _adjusted_trades(rows, bonus)
+    # The same last close the overview uses, out of the same cache the chart
+    # just filled, so the strip and the portfolio table cannot disagree about
+    # what today is worth.
+    # Ozetin kullandigi ayni son kapanis, grafigin az once doldurdugu ayni
+    # onbellekten; boylece serit ile portfoy tablosu bugunun ne ettigi
+    # konusunda ayrisamiyor.
+    closes, _ = _closes(symbol, min(t["date"] for t in rows), today)
+    price = float(closes.iloc[-1]) if not closes.empty else None
+    divs = _dividend_cash(symbol, trades_adj, action_rows, bonus, today)
+    return {
+        "trades": [
+            {
+                "id": t["id"],
+                "date": t["date"],
+                "side": t["side"],
+                "shares": t["shares_adj"],
+                "price": t["price_adj"],
+                "fee": t["fee"] or 0.0,
+                "note": t["note"],
+            }
+            for t in trades_adj
+        ],
+        "position": _position_row(symbol, rows, _position(trades_adj), divs, price),
+    }
 
 
 def overview(benchmark: str | None = None) -> dict:
@@ -458,7 +517,6 @@ def overview(benchmark: str | None = None) -> dict:
 
         closes, stale = _closes(symbol, start, today)
         price = float(closes.iloc[-1]) if not closes.empty else None
-        value = pos["shares"] * price if price is not None else None
 
         if stale:
             notes.append({"code": "prices_refreshing", "symbol": symbol})
@@ -497,36 +555,7 @@ def overview(benchmark: str | None = None) -> dict:
         if closes.empty:
             notes.append({"code": "no_prices", "symbol": symbol})
 
-        dividend_total = sum(d["amount"] for d in divs)
-        unrealized = (value - pos["cost"]) if value is not None else None
-        total = None if unrealized is None else unrealized + pos["realized"] + dividend_total
-        # Every percentage on this screen divides by what was paid in, never
-        # by the cost of what is still held: the benchmark can only be
-        # compared against a base it shares, and a sold-out position has a
-        # cost of zero while the money it was bought with was still spent.
-        # Bu ekrandaki her yuzde odenen paraya bolunuyor, elde kalanin
-        # maliyetine degil: olcut ancak paylastigi bir tabana karsi
-        # kiyaslanabilir, ve tamamen satilmis bir pozisyonun maliyeti sifirken
-        # onu alirken harcanan para yine de harcanmistir.
-        basis = pos["paid_in"] if pos["paid_in"] > 1e-9 else 0.0
-        rows_out.append(
-            {
-                "symbol": symbol,
-                "shares": pos["shares"],
-                "cost": pos["cost"],
-                "paid_in": pos["paid_in"],
-                "avg_cost": (pos["cost"] / pos["shares"]) if pos["shares"] > 1e-9 else None,
-                "price": price,
-                "value": value,
-                "unrealized": unrealized,
-                "realized": pos["realized"],
-                "dividends": dividend_total,
-                "fees": pos["fees"],
-                "total_return": total,
-                "total_return_pct": (total / basis * 100) if total is not None and basis else None,
-                "trade_count": len(rows),
-            }
-        )
+        rows_out.append(_position_row(symbol, rows, pos, divs, price))
 
         if not closes.empty:
             close_frames[symbol] = closes

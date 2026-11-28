@@ -79,8 +79,21 @@ const HANDLE_GRAB = HANDLE_RADIUS + 5;
 // açıyor: seçili olmayan çizgi gövdesinden sürükleniyor ve görünmeyen tutamak
 // tutulabilir de olmamalı.
 const twoPointDrag = {
+  // A locked shape stays visible, selectable and deletable; what it stops
+  // doing is moving. Dragging is the only thing a lock takes away, so the
+  // single thing it changes is that no handle and no body is ever grabbed.
+  // Kilitli şekil görünür, seçilebilir ve silinebilir kalıyor; bıraktığı şey
+  // yer değiştirmek. Kilidin aldığı tek şey sürükleme, o yüzden değiştirdiği
+  // tek şey ne bir tutamağın ne gövdenin asla tutulamaması.
+  setLocked(value) {
+    this._locked = value === true;
+    this._requestUpdate?.();
+  },
+  isLocked() {
+    return this._locked === true;
+  },
   hitHandle(x, y) {
-    if (!this._selected) return null;
+    if (!this._selected || this._locked) return null;
     const c = this._coords();
     if (!c) return null;
     if (Math.hypot(x - c.x1, y - c.y1) <= HANDLE_GRAB) return 'p1';
@@ -119,6 +132,13 @@ const twoPointDrag = {
   getColor() {
     return this._options.color ?? null;
   },
+  // Placed rather than drawn by hand (read back from storage, or put back by
+  // an undo), so it has to ask for its first paint.
+  // Elle çizilmek yerine yerleştirildi (depodan geri okundu ya da geri alma
+  // koydu), o yüzden ilk boyamasını istemek zorunda.
+  requestRedraw() {
+    this._requestUpdate?.();
+  },
   // Where each endpoint sits on screen right now. A body drag works in pixels
   // and converts back once, so the shape keeps its shape instead of being
   // rebuilt from two independently rounded times.
@@ -131,6 +151,13 @@ const twoPointDrag = {
 };
 
 export class TrendLinePrimitive {
+  // What the shape is called when it is written down and read back. The
+  // persisted drawings name their tool by this, so renaming one breaks what is
+  // already saved -- loadDrawings drops a kind it does not know.
+  // Şekil kaydedilip geri okunurken taşıdığı ad. Saklanan çizimler aracını
+  // bununla söylüyor; biri yeniden adlandırılırsa saklanmış olan bozulur --
+  // loadDrawings tanımadığı bir türü atıyor.
+  kind = 'trendline';
   constructor(p1, p2, options = {}) {
     this._p1 = p1;
     this._p2 = p2;
@@ -227,7 +254,7 @@ export class TrendLinePrimitive {
     ctx.stroke();
     ctx.restore();
 
-    if (this._selected) {
+    if (this._selected && !this._locked) {
       drawHandle(ctx, x1, y1, this._options.color ?? colors().drawing);
       drawHandle(ctx, x2, y2, this._options.color ?? colors().drawing);
     }
@@ -244,11 +271,14 @@ export const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 const FIB_LABEL_PAD = 4;
 
 export class FibonacciPrimitive {
+  kind = 'fib';
   constructor(p1, p2, options = {}) {
     this._p1 = p1;
     this._p2 = p2;
     this._options = { lineWidth: 1, preview: false, ...options };
     this._selected = false;
+    this._extendLeft = options.extendLeft === true;
+    this._extendRight = options.extendRight === true;
     this._paneViews = [new BasePaneView(this)];
     this._chart = null;
     this._series = null;
@@ -285,6 +315,17 @@ export class FibonacciPrimitive {
   requestRedraw() {
     this._requestUpdate?.();
   }
+  setExtendLeft(value) {
+    this._extendLeft = value;
+    this._requestUpdate?.();
+  }
+  setExtendRight(value) {
+    this._extendRight = value;
+    this._requestUpdate?.();
+  }
+  getExtend() {
+    return { left: this._extendLeft, right: this._extendRight };
+  }
   _coords() {
     if (!this._chart || !this._series) return null;
     const x1 = this._chart.timeScale().timeToCoordinate(this._p1.time);
@@ -310,8 +351,16 @@ export class FibonacciPrimitive {
   _draw(ctx, mediaSize) {
     const c = this._coords();
     if (!c) return;
-    const left = Math.min(c.x1, c.x2);
-    const right = Math.max(c.x1, c.x2);
+    const blockLeft = Math.min(c.x1, c.x2);
+    const blockRight = Math.max(c.x1, c.x2);
+    // The lines run to the pane edge when extended; the labels stay on the
+    // block, because a level is read off the move it measures and a label at
+    // the far edge no longer says which ladder it belongs to.
+    // Uzatıldığında çizgiler panelin kenarına kadar gidiyor; etiketler blokta
+    // kalıyor, çünkü bir seviye ölçtüğü hareketin üstünden okunuyor ve uzak
+    // kenardaki bir etiket hangi merdivene ait olduğunu artık söylemiyor.
+    const left = this._extendLeft ? 0 : blockLeft;
+    const right = this._extendRight ? mediaSize.width : blockRight;
 
     ctx.save();
     const color = this._options.color ?? colors().drawing;
@@ -326,13 +375,16 @@ export class FibonacciPrimitive {
     }
 
     // The two anchors keep the full line; the levels between them are drawn
-    // lighter, so the move being measured stays the stronger shape.
-    // İki çıpa tam çizgiyi koruyor; aralarındaki seviyeler daha soluk
-    // çiziliyor ki ölçülen hareket baskın şekil olarak kalsın.
+    // a step back, so the move being measured stays the stronger shape without
+    // the levels themselves being hard to read. They sat at 0.55 and were too
+    // faint against the candles.
+    // İki çıpa tam çizgiyi koruyor; aralarındaki seviyeler bir adım geride
+    // çiziliyor ki ölçülen hareket baskın şekil olsun ama seviyelerin kendisi
+    // de zor okunmasın. 0,55'teydiler ve mumların üstünde fazla soluktu.
     FIB_LEVELS.forEach((level) => {
       const y = c.y1 + (c.y2 - c.y1) * level;
       const anchor = level === 0 || level === 1;
-      ctx.globalAlpha = this._options.preview ? 0.7 : anchor ? 1 : 0.55;
+      ctx.globalAlpha = this._options.preview ? 0.7 : anchor ? 1 : 0.8;
       ctx.beginPath();
       ctx.moveTo(left, y);
       ctx.lineTo(right, y);
@@ -340,11 +392,11 @@ export class FibonacciPrimitive {
 
       const price = this._p1.price + (this._p2.price - this._p1.price) * level;
       const text = `${level.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')}  ${price.toFixed(2)}`;
-      ctx.fillText(text, left + FIB_LABEL_PAD, y - 2);
+      ctx.fillText(text, blockLeft + FIB_LABEL_PAD, y - 2);
     });
     ctx.restore();
 
-    if (this._selected) {
+    if (this._selected && !this._locked) {
       drawHandle(ctx, c.x1, c.y1, this._options.color ?? colors().drawing);
       drawHandle(ctx, c.x2, c.y2, this._options.color ?? colors().drawing);
     }
@@ -352,6 +404,7 @@ export class FibonacciPrimitive {
 }
 
 export class RectanglePrimitive {
+  kind = 'rectangle';
   constructor(p1, p2, options = {}) {
     this._p1 = p1;
     this._p2 = p2;
@@ -425,7 +478,7 @@ export class RectanglePrimitive {
     ctx.strokeRect(c.left, c.top, c.right - c.left, c.bottom - c.top);
     ctx.restore();
 
-    if (this._selected) {
+    if (this._selected && !this._locked) {
       drawHandle(ctx, c.x1, c.y1, this._options.borderColor ?? colors().drawing);
       drawHandle(ctx, c.x2, c.y2, this._options.borderColor ?? colors().drawing);
     }
@@ -535,6 +588,7 @@ class HorizontalLineAxisView {
 }
 
 export class HorizontalLinePrimitive {
+  kind = 'horizontal';
   constructor(price, options = {}) {
     this._price = price;
     this._options = { lineWidth: 1, ...options };
@@ -587,6 +641,20 @@ export class HorizontalLinePrimitive {
   }
   getColor() {
     return this._options.color ?? null;
+  }
+  setLocked(value) {
+    this._locked = value === true;
+    this._requestUpdate?.();
+  }
+  isLocked() {
+    return this._locked === true;
+  }
+  // Placed rather than drawn by hand (read back from storage, or put back by
+  // an undo), so it has to ask for its first paint the way the auto shapes do.
+  // Elle çizilmek yerine yerleştirildi (depodan geri okundu ya da geri alma
+  // koydu), o yüzden ilk boyamasını otomatik şekiller gibi istemek zorunda.
+  requestRedraw() {
+    this._requestUpdate?.();
   }
   getPrice() {
     return this._price;

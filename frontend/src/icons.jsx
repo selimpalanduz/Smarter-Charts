@@ -61,6 +61,22 @@ export const TradeAddIcon = (p) => (
     <path d="M16 9v8M13 13h6" />
   </Icon>
 );
+// A closed padlock: this shape does not move.
+// Kapalı asma kilit: bu şekil yer değiştirmiyor.
+export const LockIcon = (p) => (
+  <Icon {...p}>
+    <rect x="5" y="11" width="14" height="10" rx="2" />
+    <path d="M8 11V7.5a4 4 0 0 1 8 0V11" />
+  </Icon>
+);
+// An arrow curving back on itself: step the last drawing change back.
+// Kendi üstüne kıvrılan bir ok: son çizim değişikliğini geri al.
+export const UndoIcon = (p) => (
+  <Icon {...p}>
+    <path d="M4 9h11a4.5 4.5 0 0 1 0 9h-6" />
+    <path d="M8 5L4 9l4 4" />
+  </Icon>
+);
 export const ExtendLeftIcon = (p) => (
   <Icon {...p}>
     <path d="M21 12H4" />

@@ -128,7 +128,7 @@ def list_marks(symbol: str):
     not a failure.
     """
     try:
-        return {"symbol": symbol.upper(), "trades": performance.marks(symbol)}
+        return {"symbol": symbol.upper(), **performance.marks(symbol)}
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e))
 

@@ -43,6 +43,8 @@ import {
   RectangleIcon,
   PatternIcon,
   TradeAddIcon,
+  UndoIcon,
+  LockIcon,
   FibonacciIcon,
   ExtendLeftIcon,
   ExtendRightIcon,
@@ -570,6 +572,195 @@ function saveSidebarPrefs(prefs) {
     // storage unavailable
   }
 }
+const DISPLAY_STORAGE_KEY = 'stc.display';
+
+// Language and theme used to reset on every reload: however the app was left,
+// it opened English and dark. Every other choice the user made already
+// survived, so these two were the odd ones out.
+// Dil ve tema her yenilemede sıfırlanıyordu: uygulama nasıl bırakılmış olursa
+// olsun İngilizce ve koyu açılıyordu. Kullanıcının yaptığı diğer her seçim
+// zaten yaşıyordu, yalnız bu ikisi dışarıda kalmıştı.
+function loadDisplayPrefs() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DISPLAY_STORAGE_KEY));
+    const lang = Object.keys(STRINGS).includes(saved?.lang) ? saved.lang : 'en';
+    return { lang, dark: saved?.dark !== false };
+  } catch {
+    return { lang: 'en', dark: true };
+  }
+}
+
+function saveDisplayPrefs(prefs) {
+  try {
+    localStorage.setItem(DISPLAY_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // storage unavailable
+  }
+}
+
+const VISIBILITY_STORAGE_KEY = 'stc.indicators';
+
+// What was on when the tab was closed comes back on. The blank opening was a
+// deliberate choice (eb47610) and the presets were built on top of it, but
+// re-opening RSI and volume after every reload is not the same thing as a
+// clean first run, and the panel's show-all/hide-all button still clears it.
+// Own trades default on, the way the marker work left them.
+// Only ids that still exist are read back, so a group that gets renamed or
+// dropped cannot bring back a switch that draws nothing.
+// Sekme kapandığında açık olan ne varsa geri geliyor. Boş açılış bilinçli bir
+// seçimdi (eb47610) ve hazır düzenler onun üstüne kuruldu; ama her yenilemeden
+// sonra RSI ile hacmi yeniden açmak, temiz bir ilk açılışla aynı şey değil;
+// panelin tepesindeki aç/kapat düğmesi de hâlâ hepsini temizliyor. Kendi
+// işlemleri, işaretçi işinin bıraktığı gibi açık varsayılıyor.
+// Yalnızca hâlâ var olan kimlikler geri okunuyor; böylece adı değişen ya da
+// kaldırılan bir grup, hiçbir şey çizmeyen bir düğmeyi geri getiremiyor.
+function loadVisibility() {
+  const defaults = Object.fromEntries(TOGGLE_GROUPS.map((g) => [g.id, g.id === 'trades']));
+  try {
+    const saved = JSON.parse(localStorage.getItem(VISIBILITY_STORAGE_KEY));
+    if (!saved || typeof saved !== 'object') return defaults;
+    return Object.fromEntries(TOGGLE_GROUPS.map((g) => [g.id, saved[g.id] === true]));
+  } catch {
+    return defaults;
+  }
+}
+
+function saveVisibility(visibility) {
+  try {
+    localStorage.setItem(VISIBILITY_STORAGE_KEY, JSON.stringify(visibility));
+  } catch {
+    // storage unavailable
+  }
+}
+
+const AUTOFIB_STORAGE_KEY = 'stc.autoFib';
+
+// Whether the automatic ladder runs past its two anchors. A tool option rather
+// than a drawing, so it is kept once for the tool and not per symbol -- the
+// automatic shape is recomputed for every symbol anyway.
+// Otomatik merdivenin iki çıpasının ötesine geçip geçmediği. Çizim değil araç
+// ayarı, o yüzden sembol başına değil araç için bir kez tutuluyor -- otomatik
+// şekil her sembolde zaten yeniden hesaplanıyor.
+function loadAutoFibExtend() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(AUTOFIB_STORAGE_KEY));
+    return { left: saved?.left === true, right: saved?.right === true };
+  } catch {
+    return { left: false, right: false };
+  }
+}
+
+function saveAutoFibExtend(extend) {
+  try {
+    localStorage.setItem(AUTOFIB_STORAGE_KEY, JSON.stringify(extend));
+  } catch {
+    // storage unavailable
+  }
+}
+
+const DRAWINGS_STORAGE_KEY = 'stc.drawings';
+// Caps so one long session cannot grow the store without end. The oldest
+// symbols fall off, never the symbol being drawn on.
+// Tek bir uzun oturumun depoyu sonsuza kadar büyütmemesi için tavanlar. En
+// eski semboller düşüyor, üstünde çizim yapılan sembol asla.
+const MAX_SAVED_SYMBOLS = 60;
+const MAX_SAVED_PER_SYMBOL = 200;
+const UNDO_LIMIT = 50;
+
+// Only the shapes the user draws by hand are saved. The automatic ones (auto
+// Fibonacci, S/R zones, the cost profile, the average cost line) are left out
+// on purpose: they are recomputed on every open and have no handle to grab,
+// so saving them would mean two sources for the same shape.
+// Yalnızca kullanıcının elle çizdiği şekiller saklanıyor. Otomatik olanlar
+// (otomatik Fibonacci, destek/direnç bölgeleri, maliyet profili, ortalama
+// maliyet çizgisi) bilerek dışarıda: her açılışta yeniden hesaplanıyorlar ve
+// tutulacak bir uçları yok, saklamak aynı şekle iki kaynak demek olurdu.
+const SAVED_TWO_POINT = {
+  trendline: TrendLinePrimitive,
+  rectangle: RectanglePrimitive,
+  fib: FibonacciPrimitive,
+};
+
+function isPoint(p) {
+  return p && typeof p.time === 'string' && typeof p.price === 'number' && Number.isFinite(p.price);
+}
+
+// A point as it goes to storage. `coordinateToTime` hands back whatever the
+// series uses and can answer with a BusinessDay object rather than the date
+// string this chart is built on (the same reason timeToISO exists), so the
+// time is pinned to one shape here instead of two shapes being read back.
+// Bir noktanın depoya giderken hâli. `coordinateToTime` serinin kullandığı
+// biçimi veriyor ve bu grafiğin kurulu olduğu tarih metni yerine BusinessDay
+// nesnesiyle cevaplayabiliyor (timeToISO'nun var olma sebebi de bu); o yüzden
+// zaman burada tek bir biçime sabitleniyor, geri okunurken iki biçim olmasın.
+function storedPoint(p) {
+  const time = p ? timeToISO(p.time) : null;
+  return time && typeof p.price === 'number' && Number.isFinite(p.price) ? { time, price: p.price } : null;
+}
+
+// A drawing as plain data: which tool made it, where it sits, its colour, and
+// for the trend line whether it runs past its ends.
+// Bir çizim düz veri olarak: hangi araç yaptı, nerede duruyor, rengi ne ve
+// trend çizgisi için uçlarının ötesine geçiyor mu.
+function serializeDrawings(drawings) {
+  return drawings.flatMap((d) => {
+    const color = d.getColor?.() ?? null;
+    const locked = d.isLocked?.() === true;
+    if (d.kind === 'horizontal') {
+      const price = d.getPrice();
+      return Number.isFinite(price) ? [{ kind: 'horizontal', price, color, locked }] : [];
+    }
+    if (!SAVED_TWO_POINT[d.kind] || typeof d.getPoints !== 'function') return [];
+    const points = d.getPoints();
+    const p1 = storedPoint(points.p1);
+    const p2 = storedPoint(points.p2);
+    if (!p1 || !p2) return [];
+    const extend = typeof d.getExtend === 'function' ? d.getExtend() : null;
+    return [{ kind: d.kind, p1, p2, color, locked, ...(extend ? { extend } : {}) }];
+  });
+}
+
+// Rebuilds one shape, or nothing when the record is not one we still draw.
+// Bir şekli yeniden kuruyor, kayıt artık çizdiğimiz bir şey değilse hiçbir şey.
+function reviveDrawing(saved) {
+  const color = typeof saved?.color === 'string' ? saved.color : null;
+  if (saved?.kind === 'horizontal') {
+    if (!Number.isFinite(saved.price)) return null;
+    const line = new HorizontalLinePrimitive(saved.price);
+    line.setColor(color);
+    line.setLocked(saved.locked === true);
+    return line;
+  }
+  const Primitive = SAVED_TWO_POINT[saved?.kind];
+  if (!Primitive || !isPoint(saved.p1) || !isPoint(saved.p2)) return null;
+  const shape = new Primitive(saved.p1, saved.p2);
+  shape.setColor(color);
+  if (saved.extend && typeof shape.setExtendLeft === 'function') {
+    shape.setExtendLeft(saved.extend.left === true);
+    shape.setExtendRight(saved.extend.right === true);
+  }
+  shape.setLocked(saved.locked === true);
+  return shape;
+}
+
+function loadDrawingStore() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DRAWINGS_STORAGE_KEY));
+    return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveDrawingStore(store) {
+  try {
+    localStorage.setItem(DRAWINGS_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // storage unavailable, or full past the caps above
+  }
+}
+
+const INITIAL_DISPLAY = loadDisplayPrefs();
 const LOADING_BARS = [0, 0.09, 0.18, 0.27, 0.36, 0.45, 0.54, 0.63];
 
 // A cold symbol pulls its whole history upstream, which can run past a minute.
@@ -981,7 +1172,7 @@ function applyCostProfile(series, primitiveRef, profile, visible, str) {
 // Backend'in bulduğu salınımın üzerindeki düzeltme. Çizilen bir şey, çizilebilir
 // değil: tutamağı yok ve drawingsRef'te durmuyor, yani Del ve imleç ona
 // dokunmuyor, sembol değişince toptan yenileniyor.
-function applyAutoFib(series, primitiveRef, swing, visible) {
+function applyAutoFib(series, primitiveRef, swing, visible, extend) {
   if (!series) return;
   if (primitiveRef.current) {
     series.detachPrimitive(primitiveRef.current);
@@ -992,7 +1183,7 @@ function applyAutoFib(series, primitiveRef, swing, visible) {
   const primitive = new FibonacciPrimitive(
     { time: swing.to.date, price: swing.to.price },
     { time: swing.from.date, price: swing.from.price },
-    { color: colors().accent },
+    { color: colors().accent, extendLeft: extend?.left === true, extendRight: extend?.right === true },
   );
   series.attachPrimitive(primitive);
   primitive.requestRedraw();
@@ -1014,6 +1205,37 @@ function applyAnchors(series, linesRef, data, visible, str) {
     { price: data.low52.level, color: colors().up, lineStyle: 1, title: str.low52Short },
   ];
   linesRef.current = lines.map((line) => series.createPriceLine({ ...line, lineWidth: 1, axisLabelVisible: true }));
+}
+
+// Teal rather than the up/down pair the trade markers use, and rather than the
+// amber the round levels take: this line is neither a buy nor a sell nor a
+// level the market cares about — it is where this position breaks even.
+// Islem isaretlerinin yesil/kirmizi ikilisi degil, yuvarlak seviyelerin
+// kehribari da degil: bu cizgi ne bir alim ne bir satim ne de piyasanin
+// umursadigi bir seviye — bu pozisyonun basabas noktasi.
+const AVG_COST_COLOR = '#30a8a8';
+
+// Average cost as a price line, so it carries its own label on the price axis
+// the way the 52-week levels do. Drawn only while shares are actually held: a
+// position that was sold out has an average cost of nothing.
+// Ortalama maliyet, fiyat ekseninde kendi etiketini tasisin diye fiyat cizgisi
+// olarak — 52 haftalik seviyelerin yaptigi gibi. Yalnizca gercekten elde pay
+// varken ciziliyor: tamamen satilmis bir pozisyonun ortalama maliyeti yok.
+function applyAvgCost(series, lineRef, position, visible, str) {
+  if (!series) return;
+  if (lineRef.current) {
+    series.removePriceLine(lineRef.current);
+    lineRef.current = null;
+  }
+  if (!visible || !position || !(position.shares > 1e-9) || position.avg_cost == null) return;
+  lineRef.current = series.createPriceLine({
+    price: position.avg_cost,
+    color: AVG_COST_COLOR,
+    lineWidth: 1,
+    lineStyle: 2,
+    axisLabelVisible: true,
+    title: str.avgCostLine,
+  });
 }
 
 // Populates every currently-existing series (pane 0 + whichever dedicated
@@ -1097,6 +1319,45 @@ function rebuildDedicatedPanes(chart, seriesMap, currentVisibility, extras) {
 
     nextIndex += 1;
   });
+}
+
+// Two switches under the automatic Fibonacci's row, the way the moving
+// averages get their editor there. The automatic shape has no handle to grab
+// and is not selectable, so the rail's extend buttons -- which act on the
+// selection -- can never reach it; its options have to live beside its own
+// switch instead.
+// Otomatik Fibonacci'nin satırının altında iki düğme, hareketli ortalamaların
+// editörünü orada aldığı gibi. Otomatik şeklin tutulacak bir ucu yok ve
+// seçilebilir değil, yani şeritteki uzatma düğmeleri -- seçime etki ediyorlar
+// -- ona asla ulaşamıyor; ayarları bu yüzden kendi düğmesinin yanında durmak
+// zorunda.
+function AutoFibEditor({ extend, onToggle }) {
+  const str = useT();
+  return (
+    <div className="stc-autofib-editor">
+      <span className="stc-autofib-label">{str.autoFibExtend}</span>
+      <div className="stc-seg" role="group" aria-label={str.autoFibExtend}>
+        <button
+          type="button"
+          className={extend.left ? 'is-active' : ''}
+          aria-pressed={extend.left}
+          onClick={() => onToggle('left')}
+          title={str.extendLeft}
+        >
+          <ExtendLeftIcon size={13} />
+        </button>
+        <button
+          type="button"
+          className={extend.right ? 'is-active' : ''}
+          aria-pressed={extend.right}
+          onClick={() => onToggle('right')}
+          title={str.extendRight}
+        >
+          <ExtendRightIcon size={13} />
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function MaEditor({ config, onChange }) {
@@ -1203,20 +1464,11 @@ function App() {
   const [quote, setQuote] = useState(null);
   const [updatedAt, setUpdatedAt] = useState(null);
   const [session, setSession] = useState(() => bistSession());
-  const [darkMode, setDarkMode] = useState(true);
-  const [lang, setLang] = useState('en');
+  const [darkMode, setDarkMode] = useState(INITIAL_DISPLAY.dark);
+  const [lang, setLang] = useState(INITIAL_DISPLAY.lang);
   const langRef = useRef(lang);
   const str = STRINGS[lang];
-  // Everything starts hidden; the user turns on what they need. Own trades are
-  // the exception — they only draw on a symbol the user actually traded, so
-  // there is nothing to hide from anyone else.
-  // Her şey kapalı başlar; kullanıcı ihtiyacı olanı açar. Kendi işlemleri
-  // istisna — yalnızca gerçekten işlem yapılmış bir sembolde çiziliyor,
-  // dolayısıyla kimseden saklanacak bir şey yok.
-  const [visibility, setVisibility] = useState(() => ({
-    ...Object.fromEntries(TOGGLE_GROUPS.map((g) => [g.id, false])),
-    trades: true,
-  }));
+  const [visibility, setVisibility] = useState(loadVisibility);
 
   const peBandRef = useRef(null);
   const pbBandRef = useRef(null);
@@ -1225,6 +1477,8 @@ function App() {
   const bandExtras = () => ({ peBand: peBandRef.current, pbBand: pbBandRef.current });
   const swingRef = useRef(null);
   const autoFibRef = useRef(null);
+  const [autoFibExtend, setAutoFibExtend] = useState(loadAutoFibExtend);
+  const autoFibExtendRef = useRef(autoFibExtend);
   const costProfileRef = useRef(null);
   const costProfilePrimitiveRef = useRef(null);
   const srZonesRef = useRef(null);
@@ -1242,6 +1496,9 @@ function App() {
   const crossVisibleRef = useRef(false);
   const marksRef = useRef(null);
   const marksVisibleRef = useRef(true);
+  const positionRef = useRef(null);
+  const avgCostLineRef = useRef(null);
+  const [position, setPosition] = useState(null);
   const [tradeTip, setTradeTip] = useState(null);
   const [tradeTicket, setTradeTicket] = useState(null);
   const tradeTicketRef = useRef(null);
@@ -1279,6 +1536,7 @@ function App() {
   const [selectedDrawing, setSelectedDrawing] = useState(null);
   const selectedDrawingRef = useRef(null);
   const [selectedExtend, setSelectedExtend] = useState({ left: false, right: false });
+  const [selectedLocked, setSelectedLocked] = useState(false);
   // The drag in progress, the last crosshair position, and whether the pointer
   // actually travelled -- a press that never moved is still a click, and has
   // to reach the click handler untouched.
@@ -1287,6 +1545,10 @@ function App() {
   // işleyicisine dokunulmadan ulaşmalı.
   const dragRef = useRef(null);
   const dragMovedRef = useRef(false);
+  const symbolRef = useRef(null);
+  const undoStackRef = useRef([]);
+  const dragUndoRef = useRef(null);
+  const [canUndo, setCanUndo] = useState(false);
   const [grabCursor, setGrabCursor] = useState(null);
   const grabCursorRef = useRef(null);
 
@@ -1322,6 +1584,18 @@ function App() {
     tradeTicketRef.current = tradeTicket;
   }, [tradeTicket]);
 
+  // Saved from here rather than in each handler: a single switch, a preset,
+  // "all on", and the toggle a saved trade flips all end up in this one state.
+  // Her işleyicide değil burada kaydediliyor: tek düğme, hazır düzen, "hepsini
+  // aç" ve kaydedilen bir işlemin çevirdiği düğme, hepsi bu tek state'e çıkıyor.
+  useEffect(() => {
+    saveVisibility(visibility);
+  }, [visibility]);
+
+  useEffect(() => {
+    saveDisplayPrefs({ lang, dark: darkMode });
+  }, [lang, darkMode]);
+
   // The symbol's kind resolves after the list arrives, while the chart's click
   // handler is captured once when the chart is built. Through a ref the index
   // guard is never the stale value from that moment.
@@ -1331,6 +1605,16 @@ function App() {
   useEffect(() => {
     isIndexRef.current = isIndex;
   }, [isIndex]);
+
+  // The drag handlers and the chart's own callbacks are installed once, so the
+  // symbol they write drawings under comes through a ref, never the closure
+  // they were built in.
+  // Sürükleme işleyicileri ve grafiğin kendi geri çağrıları bir kez kuruluyor;
+  // çizimleri hangi sembol altına yazacakları bu yüzden kurulduğu kapanıştan
+  // değil ref'ten geliyor.
+  useEffect(() => {
+    symbolRef.current = symbol;
+  }, [symbol]);
 
   // The keydown listener is installed once, so the 1-4 keys read the panel's
   // state through refs rather than a stale closure.
@@ -1422,7 +1706,7 @@ function App() {
     }
 
     if (groupId === 'autoFib') {
-      applyAutoFib(seriesMapRef.current.candle, autoFibRef, swingRef.current, nextVisible);
+      applyAutoFib(seriesMapRef.current.candle, autoFibRef, swingRef.current, nextVisible, autoFibExtendRef.current);
       return;
     }
 
@@ -1474,6 +1758,7 @@ function App() {
       } else {
         marksVisibleRef.current = nextVisible;
         if (!nextVisible) setTradeTip(null);
+        applyAvgCost(seriesMapRef.current.candle, avgCostLineRef, positionRef.current, nextVisible, STRINGS[langRef.current]);
       }
       refreshMarkers();
       return;
@@ -1507,10 +1792,11 @@ function App() {
       });
     });
     applySrZones(seriesMapRef.current.candle, srPrimitivesRef, srZonesRef.current, newVisibility.srZones);
-    applyAutoFib(seriesMapRef.current.candle, autoFibRef, swingRef.current, newVisibility.autoFib);
+    applyAutoFib(seriesMapRef.current.candle, autoFibRef, swingRef.current, newVisibility.autoFib, autoFibExtendRef.current);
     applyCostProfile(seriesMapRef.current.candle, costProfilePrimitiveRef, costProfileRef.current, newVisibility.costProfile, STRINGS[langRef.current]);
     anchorsVisibleRef.current = newVisibility.anchors;
     applyAnchors(seriesMapRef.current.candle, anchorLinesRef, anchorsRef.current, newVisibility.anchors, STRINGS[langRef.current]);
+    applyAvgCost(seriesMapRef.current.candle, avgCostLineRef, positionRef.current, newVisibility.trades, STRINGS[langRef.current]);
     setMaVisible(newVisibility.ma);
     earningsVisibleRef.current = newVisibility.earnings;
     movesVisibleRef.current = newVisibility.moves;
@@ -1586,6 +1872,20 @@ function App() {
       .forEach((key) => seriesMapRef.current[key].applyOptions({ visible }));
   }
 
+  // The automatic ladder is rebuilt rather than mutated: it is placed, not
+  // drawn, so there is one way it reaches the chart and the option is read
+  // from the same place on every rebuild.
+  // Otomatik merdiven değiştirilmek yerine yeniden kuruluyor: çizilmiş değil
+  // yerleştirilmiş, yani grafiğe tek bir yoldan varıyor ve ayar her yeniden
+  // kuruluşta aynı yerden okunuyor.
+  function handleAutoFibExtend(side) {
+    const next = { ...autoFibExtendRef.current, [side]: !autoFibExtendRef.current[side] };
+    autoFibExtendRef.current = next;
+    setAutoFibExtend(next);
+    saveAutoFibExtend(next);
+    applyAutoFib(seriesMapRef.current.candle, autoFibRef, swingRef.current, visibility.autoFib, next);
+  }
+
   function handleMaConfigChange(config) {
     setMaConfig(config);
     maConfigRef.current = config;
@@ -1601,6 +1901,7 @@ function App() {
     selectedDrawingRef.current = null;
     setSelectedDrawing(null);
     setSelectedExtend({ left: false, right: false });
+    setSelectedLocked(false);
   }
 
   function handleSelectTool(toolId) {
@@ -1614,13 +1915,80 @@ function App() {
     setActiveTool((current) => (current === toolId ? null : toolId));
   }
 
+  // Writes the symbol's shapes out as they stand. Called after every change
+  // rather than on unload: a tab that is closed, crashes or is killed never
+  // gets an unload, and a drawing that survives only a tidy exit is not saved.
+  // Sembolün şekillerini olduğu gibi yazıyor. Sayfa kapanırken değil her
+  // değişiklikten sonra: kapatılan, çöken ya da öldürülen bir sekme unload
+  // almıyor ve yalnız düzgün çıkışta yaşayan bir çizim saklanmış sayılmaz.
+  function persistDrawings() {
+    const sym = symbolRef.current;
+    if (!sym) return;
+    const store = loadDrawingStore();
+    const shapes = serializeDrawings(drawingsRef.current).slice(0, MAX_SAVED_PER_SYMBOL);
+    if (shapes.length > 0) store[sym] = shapes;
+    else delete store[sym];
+    const symbols = Object.keys(store);
+    if (symbols.length > MAX_SAVED_SYMBOLS) {
+      symbols.slice(0, symbols.length - MAX_SAVED_SYMBOLS).forEach((old) => {
+        if (old !== sym) delete store[old];
+      });
+    }
+    saveDrawingStore(store);
+  }
+
+  // Snapshots the state BEFORE a change, so undo steps back to it.
+  // Değişiklikten ÖNCEKİ hâli alıyor; geri alma oraya dönüyor.
+  function snapshotDrawings() {
+    return serializeDrawings(drawingsRef.current);
+  }
+
+  function pushUndo(snapshot) {
+    undoStackRef.current.push(snapshot);
+    if (undoStackRef.current.length > UNDO_LIMIT) undoStackRef.current.shift();
+    setCanUndo(true);
+  }
+
+  // Undo and the first load share this: both throw away what is attached and
+  // rebuild from plain records, so there is one path into the chart and no
+  // second way for a shape to get there.
+  // Geri alma ile ilk yükleme burayı paylaşıyor: ikisi de ekli olanı atıp düz
+  // kayıtlardan yeniden kuruyor; böylece grafiğe tek bir yol var ve bir şeklin
+  // oraya varmasının ikinci bir yolu yok.
+  function restoreDrawings(records) {
+    const series = seriesMapRef.current.candle;
+    if (!series) return;
+    clearSelection();
+    drawingsRef.current.forEach((d) => series.detachPrimitive(d));
+    drawingsRef.current = [];
+    records.forEach((record) => {
+      const shape = reviveDrawing(record);
+      if (!shape) return;
+      series.attachPrimitive(shape);
+      drawingsRef.current.push(shape);
+      shape.requestRedraw?.();
+    });
+  }
+
+  function handleUndo() {
+    if (!seriesMapRef.current.candle) return;
+    const previous = undoStackRef.current.pop();
+    setCanUndo(undoStackRef.current.length > 0);
+    if (!previous) return;
+    restoreDrawings(previous);
+    persistDrawings();
+  }
+
   function handleClearDrawings() {
     const series = seriesMapRef.current.candle;
+    if (drawingsRef.current.length === 0) return;
+    pushUndo(snapshotDrawings());
     if (series) {
       drawingsRef.current.forEach((primitive) => series.detachPrimitive(primitive));
     }
     drawingsRef.current = [];
     clearSelection();
+    persistDrawings();
   }
 
   function handleSelectDrawing(x, y) {
@@ -1634,6 +2002,7 @@ function App() {
     selectedDrawingRef.current = hit || null;
     setSelectedDrawing(hit || null);
     setSelectedExtend(hit && typeof hit.getExtend === 'function' ? hit.getExtend() : { left: false, right: false });
+    setSelectedLocked(hit?.isLocked?.() === true);
   }
 
   function handleDeleteSelected() {
@@ -1641,11 +2010,14 @@ function App() {
     const selected = selectedDrawingRef.current;
     if (!selected || !series) return;
 
+    pushUndo(snapshotDrawings());
     series.detachPrimitive(selected);
     drawingsRef.current = drawingsRef.current.filter((d) => d !== selected);
     selectedDrawingRef.current = null;
     setSelectedDrawing(null);
     setSelectedExtend({ left: false, right: false });
+    setSelectedLocked(false);
+    persistDrawings();
   }
 
   // What the pointer would grab here: a handle of the selected shape first,
@@ -1655,7 +2027,14 @@ function App() {
   // herhangi bir şeklin gövdesi. En üstteki kazanıyor, yani çizilme sırasının
   // tersi; seçimin zaten kullandığı kural.
   function findGrab(x, y) {
-    const shapes = [...drawingsRef.current].reverse();
+    // Locked shapes are out of this entirely: the grab cursor never appears
+    // over one and a press on it falls through to the chart, which is what
+    // "it must not shift" means in practice. Selecting it still works, since
+    // that goes through hitTest and not through here.
+    // Kilitli şekiller buranın tamamen dışında: üzerinde tutma imleci hiç
+    // çıkmıyor ve üstündeki basış grafiğe düşüyor; "kaymasın" pratikte bu
+    // demek. Seçmek yine çalışıyor, o hitTest'ten geçiyor, buradan değil.
+    const shapes = [...drawingsRef.current].reverse().filter((shape) => !shape.isLocked?.());
     for (const shape of shapes) {
       const which = shape.hitHandle?.(x, y);
       if (which) return { target: shape, kind: 'handle', which };
@@ -1790,6 +2169,7 @@ function App() {
       offsetY: point.rect.top,
     };
     dragMovedRef.current = false;
+    dragUndoRef.current = snapshotDrawings();
     // The chart would pan under the shape otherwise, and the two would fight.
     // Yoksa grafik şeklin altından kayar, ikisi birbiriyle boğuşurdu.
     chartRef.current?.applyOptions({ handleScroll: false, handleScale: false });
@@ -1802,6 +2182,16 @@ function App() {
     dragRef.current = null;
     chartRef.current?.applyOptions({ handleScroll: true, handleScale: true });
     setGrabCursorIfChanged(null);
+    // A press that selected without moving is not a change: its snapshot is
+    // dropped rather than left on the stack as an undo that does nothing.
+    // Hareket etmeden seçen bir basış değişiklik değil: anlık görüntüsü,
+    // hiçbir şey yapmayan bir geri alma olarak yığında bırakılmak yerine
+    // atılıyor.
+    if (dragMovedRef.current && dragUndoRef.current) {
+      pushUndo(dragUndoRef.current);
+      persistDrawings();
+    }
+    dragUndoRef.current = null;
   }
 
   // Picking a colour sets it for what comes next, and repaints whatever is
@@ -1814,13 +2204,31 @@ function App() {
     drawColorRef.current = color;
     setDrawColor(color);
     setColorMenuOpen(false);
-    selectedDrawingRef.current?.setColor?.(color);
+    // Picking a colour with nothing selected only sets what comes next; there
+    // is no drawing to step back to, so nothing goes on the undo stack.
+    // Hiçbir şey seçili değilken renk seçmek yalnızca sıradakini ayarlıyor;
+    // dönülecek bir çizim yok, o yüzden yığına bir şey konmuyor.
+    if (!selectedDrawingRef.current?.setColor) return;
+    pushUndo(snapshotDrawings());
+    selectedDrawingRef.current.setColor(color);
+    persistDrawings();
+  }
+
+  function handleToggleLock() {
+    const selected = selectedDrawingRef.current;
+    if (!selected?.setLocked) return;
+    const next = !selected.isLocked();
+    pushUndo(snapshotDrawings());
+    selected.setLocked(next);
+    setSelectedLocked(next);
+    persistDrawings();
   }
 
   function handleToggleExtend(side) {
     const selected = selectedDrawingRef.current;
     if (!selected || typeof selected.getExtend !== 'function') return;
 
+    pushUndo(snapshotDrawings());
     const current = selected.getExtend();
     if (side === 'left') {
       selected.setExtendLeft(!current.left);
@@ -1828,6 +2236,7 @@ function App() {
       selected.setExtendRight(!current.right);
     }
     setSelectedExtend(selected.getExtend());
+    persistDrawings();
   }
 
   function handleChartClick(param) {
@@ -1868,10 +2277,12 @@ function App() {
     }
 
     if (tool === 'horizontal') {
+      pushUndo(snapshotDrawings());
       const primitive = new HorizontalLinePrimitive(price);
       primitive.setColor(drawColorRef.current);
       series.attachPrimitive(primitive);
       drawingsRef.current.push(primitive);
+      persistDrawings();
       setActiveTool(null);
       return;
     }
@@ -1896,10 +2307,12 @@ function App() {
       return;
     }
 
+    pushUndo(snapshotDrawings());
     const primitive = new TWO_POINT_PRIMITIVES[tool](p1, p2);
     primitive.setColor(drawColorRef.current);
     series.attachPrimitive(primitive);
     drawingsRef.current.push(primitive);
+    persistDrawings();
     setActiveTool(null);
   }
 
@@ -1920,6 +2333,24 @@ function App() {
     setTradeTicket({ x: param.point.x, y: param.point.y, date, price, bar });
   }
 
+  // Trades, the break-even line and the strip all come out of one answer, so
+  // they cannot be out of step with each other.
+  // Islemler, basabas cizgisi ve serit tek bir yanittan cikiyor; boylece
+  // birbirleriyle uyumsuz kalamiyorlar.
+  function applyMarks(data) {
+    marksRef.current = data?.trades?.length ? data.trades : null;
+    positionRef.current = data?.position ?? null;
+    setPosition(data?.position ?? null);
+    refreshMarkers();
+    applyAvgCost(
+      seriesMapRef.current.candle,
+      avgCostLineRef,
+      positionRef.current,
+      marksVisibleRef.current,
+      STRINGS[langRef.current]
+    );
+  }
+
   // The saved trade has to show up as a marker straight away, otherwise the
   // ticket closes onto a chart that looks unchanged.
   // Kaydedilen işlem hemen bir işaret olarak görünmek zorunda, yoksa fiş hiç
@@ -1934,9 +2365,7 @@ function App() {
       marksVisibleRef.current = true;
       setVisibility((prev) => ({ ...prev, trades: true }));
     }
-    const data = await fetchMarks(symbol).catch(() => null);
-    marksRef.current = data?.trades?.length ? data.trades : null;
-    refreshMarkers();
+    applyMarks(await fetchMarks(symbol).catch(() => null));
   }
 
   function clearPatternHighlight() {
@@ -2019,6 +2448,21 @@ function App() {
     }
 
     function handleKeyDown(e) {
+      // Taken before the guard below, which drops every modified key: Ctrl+Z
+      // is the one shortcut here that needs a modifier.
+      // Aşağıdaki, değiştiricili her tuşu atan koşuldan önce alınıyor: Ctrl+Z
+      // buradaki değiştirici gerektiren tek kısayol.
+      // Shift is left out: Ctrl+Shift+Z means redo everywhere else and there is
+      // no redo here, so it does nothing rather than undoing a second step.
+      // Shift dışarıda: Ctrl+Shift+Z her yerde "yeniden yap" demek ve burada
+      // yeniden yap yok, o yüzden ikinci bir adım geri almak yerine hiçbir şey
+      // yapmıyor.
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        if (isTyping()) return;
+        e.preventDefault();
+        handleUndo();
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       if (e.key === 'Escape') {
@@ -2215,8 +2659,18 @@ function App() {
         setUpdatedAt(new Date());
         renderAllSeries(seriesMapRef.current, loadedData);
         applySrZones(seriesMapRef.current.candle, srPrimitivesRef, srZonesRef.current, shown.srZones);
-        applyAutoFib(seriesMapRef.current.candle, autoFibRef, swingRef.current, shown.autoFib);
+        applyAutoFib(seriesMapRef.current.candle, autoFibRef, swingRef.current, shown.autoFib, autoFibExtendRef.current);
         applyCostProfile(seriesMapRef.current.candle, costProfilePrimitiveRef, costProfileRef.current, shown.costProfile, STRINGS[langRef.current]);
+        // The symbol's own saved shapes, through the same path an undo uses.
+        // The undo stack starts empty here: it belongs to this chart, and a
+        // step back onto the previous symbol's shapes would be nonsense.
+        // Sembolün kendi saklanmış şekilleri, geri almanın kullandığı aynı
+        // yoldan. Geri alma yığını burada boş başlıyor: bu grafiğe ait ve bir
+        // önceki sembolün şekillerine geri adım anlamsız olurdu.
+        undoStackRef.current = [];
+        setCanUndo(false);
+        const savedShapes = loadDrawingStore()[symbol];
+        if (Array.isArray(savedShapes)) restoreDrawings(savedShapes);
         earningsMarkersRef.current = createSeriesMarkers(seriesMapRef.current.candle, []);
         earningsVisibleRef.current = shown.earnings;
         movesVisibleRef.current = shown.moves;
@@ -2289,8 +2743,7 @@ function App() {
         fetchMarks(symbol)
           .then((data) => {
             if (cancelled) return;
-            marksRef.current = data?.trades?.length ? data.trades : null;
-            refreshMarkers();
+            applyMarks(data);
           })
           .catch(() => {});
         fetchAnchors(symbol)
@@ -2394,7 +2847,13 @@ function App() {
       setRelStrength(null);
       movesRef.current = null;
       setMoveDetail(null);
+      undoStackRef.current = [];
+      dragUndoRef.current = null;
+      setCanUndo(false);
       marksRef.current = null;
+      positionRef.current = null;
+      avgCostLineRef.current = null;
+      setPosition(null);
       setTradeTip(null);
       setTradeTicket(null);
       patternHighlightRef.current = null;
@@ -2418,12 +2877,20 @@ function App() {
     renderAllSeries(seriesMapRef.current, loadedDataRef.current);
     refreshMarkers();
     applySrZones(seriesMapRef.current.candle, srPrimitivesRef, srZonesRef.current, visibility.srZones);
+    // The automatic ladder takes the accent colour when it is built, so a
+    // theme switch left it holding the old theme's amber until it was rebuilt
+    // here with the others.
+    // Otomatik merdiven vurgu rengini kurulurken alıyor; tema değişimi onu,
+    // burada diğerleriyle yeniden kurulana kadar eski temanın kehribarıyla
+    // bırakıyordu.
+    applyAutoFib(seriesMapRef.current.candle, autoFibRef, swingRef.current, visibility.autoFib, autoFibExtendRef.current);
     // The histogram reads the palette as it paints, so it is rebuilt with
     // the rest rather than left holding the old theme's tints.
     // Histogram paletini boyarken okuyor, bu yüzden eski temanın tonlarıyla
     // bırakılmak yerine diğerleriyle birlikte yeniden kuruluyor.
     applyCostProfile(seriesMapRef.current.candle, costProfilePrimitiveRef, costProfileRef.current, visibility.costProfile, STRINGS[langRef.current]);
     applyAnchors(seriesMapRef.current.candle, anchorLinesRef, anchorsRef.current, visibility.anchors, STRINGS[langRef.current]);
+    applyAvgCost(seriesMapRef.current.candle, avgCostLineRef, positionRef.current, visibility.trades, STRINGS[langRef.current]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [darkMode]);
 
@@ -2434,6 +2901,7 @@ function App() {
     if (!chart) return;
     chart.applyOptions({ localization: { locale: STRINGS[lang].locale } });
     applySeriesTitles(seriesMapRef.current, STRINGS[lang].seriesTitles);
+    applyAvgCost(seriesMapRef.current.candle, avgCostLineRef, positionRef.current, marksVisibleRef.current, STRINGS[lang]);
     refreshMarkers();
     applyAnchors(seriesMapRef.current.candle, anchorLinesRef, anchorsRef.current, visibility.anchors, STRINGS[lang]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2759,6 +3227,25 @@ function App() {
             cursor: pointer;
             accent-color: var(--accent);
           }
+          .stc-autofib-editor {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 2px 2px;
+          }
+          .stc-autofib-label {
+            font-size: 11px;
+            letter-spacing: 0.05em;
+            text-transform: uppercase;
+            color: var(--text-dim);
+          }
+          .stc-autofib-editor .stc-seg button {
+            height: 24px;
+            padding: 0 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+          }
           .stc-ma-editor {
             display: flex;
             flex-direction: column;
@@ -2934,6 +3421,24 @@ function App() {
             opacity: 1;
             outline: 2px solid var(--accent);
             outline-offset: 3px;
+          }
+          /* The position reads quieter than the price above it: it is the
+             answer to "where am I on this one", not to "what is it worth". */
+          /* Pozisyon, üstündeki fiyattan daha sakin okunuyor: "bunda ben
+             neredeyim" sorusunun cevabı, "bu ne ediyor" sorusunun değil. */
+          .stc-position-strip {
+            display: flex;
+            align-items: baseline;
+            gap: 6px;
+            white-space: nowrap;
+            font-size: 11.5px;
+            font-weight: 500;
+            color: var(--text-dim);
+            opacity: 0.95;
+          }
+          .stc-ps-sep {
+            color: var(--text-dim);
+            opacity: 0.55;
           }
           /* Opened on purpose, so it is read at full strength. */
           /* Bilerek açıldı, o yüzden tam güçte okunuyor. */
@@ -3952,6 +4457,17 @@ function App() {
             >
               <ExtendRightIcon />
             </RailButton>
+            <RailButton label={str.undo} shortcut="Ctrl+Z" disabled={!canUndo} onClick={handleUndo}>
+              <UndoIcon />
+            </RailButton>
+            <RailButton
+              label={selectedLocked ? str.unlockDrawing : str.lockDrawing}
+              active={selectedLocked}
+              disabled={!selectedDrawing}
+              onClick={handleToggleLock}
+            >
+              <LockIcon />
+            </RailButton>
             <RailButton label={str.deleteSelected} shortcut="Del" disabled={!selectedDrawing} onClick={handleDeleteSelected}>
               <DeleteIcon />
             </RailButton>
@@ -3988,6 +4504,21 @@ function App() {
                     {signed(quote.change)}&nbsp;&nbsp;{signed(quote.changePct)}%
                   </span>
                 </button>
+                {visibility.trades && position && position.shares > 1e-9 && (
+                  <div className="stc-position-strip stc-mono" title={str.positionStripHint}>
+                    <span>{str.psShares(formatShares(position.shares))}</span>
+                    <span className="stc-ps-sep">·</span>
+                    <span>{str.psAvg(position.avg_cost.toFixed(2))}</span>
+                    {position.total_return_pct != null && (
+                      <>
+                        <span className="stc-ps-sep">·</span>
+                        <span style={{ color: position.total_return_pct >= 0 ? 'var(--up)' : 'var(--down)' }}>
+                          {signed(position.total_return_pct, 1)}%
+                        </span>
+                      </>
+                    )}
+                  </div>
+                )}
                 {quoteDetailOpen && (
                   <div className="stc-quote-detail">
                     <div className="stc-ohlc stc-mono">
@@ -4232,6 +4763,7 @@ function App() {
                 </div>
               )}
               {visibility.ma && <MaEditor config={maConfig} onChange={handleMaConfigChange} />}
+              {visibility.autoFib && <AutoFibEditor extend={autoFibExtend} onToggle={handleAutoFibExtend} />}
 
               {/* Second layer: the whole list, folded away. */}
               {/* İkinci katman: tam liste, katlanmış. */}
