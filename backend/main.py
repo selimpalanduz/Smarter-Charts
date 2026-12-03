@@ -21,6 +21,7 @@ from notes.router import router as notes_router
 import anchor_scanner
 import cache_warmer
 import drawdown
+import opportunity
 import squeeze
 
 app = FastAPI()
@@ -102,6 +103,23 @@ def get_drawdown_scan(start: bool = False):
     """
     try:
         return drawdown.get_scan(start=start)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/api/scan/opportunity")
+def get_opportunity_scan(start: bool = False):
+    """
+    Stocks below their high with the three quiet readings beside them: days
+    since the low, how much the daily range contracted, and how much volume
+    dried up. The panel sets every threshold itself.
+
+    Zirvesinin altındaki hisseler, yanlarında üç sakinleşme okumasıyla: dipten
+    bu yana kaç gün, günlük aralık ne kadar daraldı, hacim ne kadar kurudu.
+    Eşiklerin hepsini panel kendi koyuyor.
+    """
+    try:
+        return opportunity.get_scan(start=start)
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e))
 

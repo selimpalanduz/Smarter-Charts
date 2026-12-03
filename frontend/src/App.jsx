@@ -29,6 +29,7 @@ import AnchorsWidget from './AnchorsWidget.jsx';
 import AnchorScanWidget from './AnchorScanWidget.jsx';
 import SqueezeScanWidget from './SqueezeScanWidget.jsx';
 import DrawdownScanWidget from './DrawdownScanWidget.jsx';
+import OpportunityScanWidget from './OpportunityScanWidget.jsx';
 import SectorHeatWidget from './SectorHeatWidget.jsx';
 import NotesPanel from './NotesPanel.jsx';
 import { API_BASE } from './config.js';
@@ -4813,6 +4814,8 @@ function App() {
               <SqueezeScanWidget onSelectSymbol={handleSelectScanSymbol} />
               <div className="stc-panel-rule" />
               <DrawdownScanWidget onSelectSymbol={handleSelectScanSymbol} />
+              <div className="stc-panel-rule" />
+              <OpportunityScanWidget onSelectSymbol={handleSelectScanSymbol} />
             </div>
 
             <div className="stc-tabpanel" role="tabpanel" hidden={sidebarTab !== 'context'}>
