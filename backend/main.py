@@ -12,6 +12,7 @@ from moves import get_moves
 from kap import get_text
 from anchors import get_anchors
 from symbols import get_symbols
+from symbol_check import check_symbol
 from relative_strength import relative_strength, sector_map
 from reaction import reaction_profile
 from fundamentals.router import router as fundamentals_router
@@ -49,6 +50,7 @@ app.include_router(notes_router, prefix="/api/notes", tags=["notes"])
 
 @app.get("/api/price/{symbol}")
 def get_price(symbol: str, start: str, end: str, response: Response):
+    symbol = check_symbol(symbol)
     try:
         rows, stale, history_pending = get_price_history(symbol, start, end)
     except Exception as e:
@@ -126,8 +128,9 @@ def get_opportunity_scan(start: bool = False):
 
 @app.get("/api/squeeze/{symbol}")
 def get_squeeze_status(symbol: str, mode: str = "percentile", percentile: float = 0.25):
+    symbol = check_symbol(symbol)
     try:
-        return squeeze.status_for(symbol.upper(), mode=mode, percentile=percentile)
+        return squeeze.status_for(symbol, mode=mode, percentile=percentile)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -136,6 +139,7 @@ def get_squeeze_status(symbol: str, mode: str = "percentile", percentile: float 
 
 @app.get("/api/sr/{symbol}")
 def get_sr(symbol: str):
+    symbol = check_symbol(symbol)
     try:
         return get_sr_zones(symbol)
     except Exception as e:
@@ -143,6 +147,7 @@ def get_sr(symbol: str):
 
 @app.get("/api/earnings/{symbol}")
 def get_earnings_markers(symbol: str):
+    symbol = check_symbol(symbol)
     try:
         return get_earnings(symbol)
     except Exception as e:
@@ -152,6 +157,7 @@ def get_earnings_markers(symbol: str):
 @app.get("/api/swing/{symbol}")
 def get_swing(symbol: str):
     """The last prominent swing, for the automatic Fibonacci retracement."""
+    symbol = check_symbol(symbol)
     try:
         return get_last_swing(symbol)
     except Exception as e:
@@ -161,6 +167,7 @@ def get_swing(symbol: str):
 @app.get("/api/pe-band/{symbol}")
 def get_pe_band(symbol: str):
     """Where the symbol's P/E stands in its own history."""
+    symbol = check_symbol(symbol)
     try:
         return pe_band(symbol)
     except Exception as e:
@@ -170,6 +177,7 @@ def get_pe_band(symbol: str):
 @app.get("/api/cost-profile/{symbol}")
 def get_cost_profile(symbol: str):
     """Traded volume laid out by price, and how much of it is above water."""
+    symbol = check_symbol(symbol)
     try:
         return cost_profile(symbol)
     except Exception as e:
@@ -179,6 +187,7 @@ def get_cost_profile(symbol: str):
 @app.get("/api/pb-band/{symbol}")
 def get_pb_band(symbol: str):
     """Where the symbol's P/B stands in its own history."""
+    symbol = check_symbol(symbol)
     try:
         return pb_band(symbol)
     except Exception as e:
@@ -188,6 +197,7 @@ def get_pb_band(symbol: str):
 @app.get("/api/relative-strength/{symbol}")
 def get_relative_strength(symbol: str):
     """The symbol's return against its sector's peer median and against XU100."""
+    symbol = check_symbol(symbol)
     try:
         return relative_strength(symbol)
     except Exception as e:
@@ -206,6 +216,7 @@ def get_sector_map():
 @app.get("/api/reaction/{symbol}")
 def get_reaction_profile(symbol: str):
     """Whether the symbol's sharp moves and earnings reactions came back or ran on."""
+    symbol = check_symbol(symbol)
     try:
         return reaction_profile(symbol)
     except Exception as e:
@@ -214,6 +225,7 @@ def get_reaction_profile(symbol: str):
 
 @app.get("/api/patterns/{symbol}")
 def get_similar_patterns(symbol: str, start: str, end: str):
+    symbol = check_symbol(symbol)
     try:
         return find_similar(symbol, start, end)
     except ValueError as e:
@@ -225,6 +237,7 @@ def get_similar_patterns(symbol: str, start: str, end: str):
 
 @app.get("/api/moves/{symbol}")
 def get_sharp_moves(symbol: str):
+    symbol = check_symbol(symbol)
     try:
         return get_moves(symbol)
     except Exception as e:
@@ -233,6 +246,7 @@ def get_sharp_moves(symbol: str):
 
 @app.get("/api/anchors/{symbol}")
 def get_anchor_levels(symbol: str):
+    symbol = check_symbol(symbol)
     try:
         return get_anchors(symbol)
     except Exception as e:

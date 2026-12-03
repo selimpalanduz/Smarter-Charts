@@ -16,6 +16,8 @@ from datetime import date as date_cls
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from symbol_check import check_symbol
+
 from . import actions as actions_mod
 from . import performance, store
 
@@ -93,7 +95,7 @@ def _check_date(value: str, trading_day: bool = False) -> str:
 
 @router.get("/trades")
 def list_trades(symbol: str | None = None):
-    return store.trades(symbol)
+    return store.trades(check_symbol(symbol) if symbol else None)
 
 
 @router.post("/trades")
@@ -101,7 +103,7 @@ def create_trade(body: TradeIn):
     if body.side not in store.SIDES:
         raise HTTPException(status_code=400, detail={"code": "bad_side", "allowed": list(store.SIDES)})
     trade_id = store.add_trade(
-        body.symbol,
+        check_symbol(body.symbol),
         body.side,
         _check_date(body.date, trading_day=True),
         body.quantity,
@@ -127,8 +129,9 @@ def list_marks(symbol: str):
     asks for every symbol it opens, and "you never traded this" is an answer,
     not a failure.
     """
+    symbol = check_symbol(symbol)
     try:
-        return {"symbol": symbol.upper(), **performance.marks(symbol)}
+        return {"symbol": symbol, **performance.marks(symbol)}
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e))
 
@@ -136,6 +139,7 @@ def list_marks(symbol: str):
 @router.get("/actions/{symbol}")
 def list_actions(symbol: str):
     """Dividends and capital changes for one symbol, fetched plus hand-entered."""
+    symbol = check_symbol(symbol)
     try:
         return actions_mod.actions(symbol)
     except Exception as e:
@@ -146,7 +150,7 @@ def list_actions(symbol: str):
 def create_action(body: ActionIn):
     if body.kind not in store.ACTION_KINDS:
         raise HTTPException(status_code=400, detail={"code": "bad_kind", "allowed": list(store.ACTION_KINDS)})
-    action_id = store.add_manual_action(body.symbol, body.kind, _check_date(body.date), body.value, body.note)
+    action_id = store.add_manual_action(check_symbol(body.symbol), body.kind, _check_date(body.date), body.value, body.note)
     return {"id": action_id}
 
 

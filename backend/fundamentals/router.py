@@ -16,6 +16,7 @@ rakamı için TÜFE yanlış deflatör olduğundan "usd-real" diye bir şey yok.
 from fastapi import APIRouter, HTTPException, Query
 
 import indices
+from symbol_check import check_symbol
 
 from . import store, valuation, warmer
 from .schema import CURRENCY_TRY, CURRENCY_USD
@@ -33,18 +34,22 @@ DEFAULT_BASIS = "try-real"
 MAX_QUARTERS = 40
 
 
-def _reject_index(symbol: str) -> None:
+def _reject_index(symbol: str) -> str:
     """
-    An index has no statements to report. Said plainly here rather than
-    handed to the statement store, which would spend a request finding out.
+    The symbol, checked for shape and for being an index. An index has no
+    statements to report; said plainly here rather than handed to the
+    statement store, which would spend a request finding out.
 
-    Endeksin raporlayacak tablosu yok. Bunu, öğrenmek için bir istek
-    harcayacak olan tablo deposuna bırakmak yerine burada açıkça söylüyoruz.
+    Sembol; biçimi ve endeks olup olmadığı kontrol edilmiş hâliyle. Endeksin
+    raporlayacak tablosu yok; bunu, öğrenmek için bir istek harcayacak olan
+    tablo deposuna bırakmak yerine burada açıkça söylüyoruz.
     """
+    symbol = check_symbol(symbol)
     if indices.is_index(symbol):
         raise HTTPException(
-            status_code=404, detail={"code": "index_has_no_statements", "symbol": symbol.upper()}
+            status_code=404, detail={"code": "index_has_no_statements", "symbol": symbol}
         )
+    return symbol
 
 
 def _resolve(basis: str) -> tuple[str, bool]:
@@ -65,7 +70,7 @@ def get_statements(
     refresh: bool = False,
 ):
     """Every reported line, single-quarter, on the requested basis."""
-    _reject_index(symbol)
+    symbol = _reject_index(symbol)
     currency, real = _resolve(basis)
     try:
         return quarterly(symbol, quarters=quarters, real=real, currency=currency, refresh=refresh)
@@ -82,7 +87,7 @@ def get_summary(
     refresh: bool = False,
 ):
     """The curated sections, quarterly or annual."""
-    _reject_index(symbol)
+    symbol = _reject_index(symbol)
     if period not in (QUARTER, ANNUAL):
         raise HTTPException(
             status_code=400, detail={"code": "unknown_period", "allowed": [QUARTER, ANNUAL]}
@@ -106,7 +111,7 @@ def get_valuation(symbol: str, refresh: bool = False):
     Değerleme rasyoları; taban almıyor: oran birimsiz olduğu için cevap lirada
     da dolarda da aynı sayı.
     """
-    _reject_index(symbol)
+    symbol = _reject_index(symbol)
     try:
         return valuation.ratios(symbol, refresh=refresh)
     except Exception as e:
