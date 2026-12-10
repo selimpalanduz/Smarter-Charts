@@ -102,25 +102,36 @@ RATIOS = [
 ]
 
 
-def quote(symbol: str) -> dict | None:
+def quote(symbol: str, price: float | None = None) -> dict | None:
     """
     {"price", "shares", "marketCap", "provider"}, or None when either the
     market cap or the last price is missing — the share count is their
     quotient, so one without the other is no use.
 
+    `price` lets a caller that already holds the last close hand it in, which
+    skips the live price request. It is not cached in that case: the entry
+    would then be served to callers that asked for the live price.
+
     Piyasa değeri ya da son fiyat eksikse None; hisse sayısı ikisinin bölümü
     olduğu için biri olmadan diğeri işe yaramıyor.
+
+    `price`, son kapanışı zaten elinde tutan çağıranın onu geçirmesini
+    sağlıyor ve canlı fiyat isteğini atlıyor. O durumda önbelleğe girmiyor:
+    kayıtlı satır, canlı fiyat isteyen çağıranlara da verilirdi.
     """
     symbol = symbol.upper()
+    live = price is None
     now = time.time()
-    with _quote_guard:
-        cached = _quote_cache.get(symbol)
-        if cached and (now - cached[0]) < QUOTE_TTL:
-            return cached[1]
+    if live:
+        with _quote_guard:
+            cached = _quote_cache.get(symbol)
+            if cached and (now - cached[0]) < QUOTE_TTL:
+                return cached[1]
 
     ticker = bp.Ticker(symbol)
     metrics = ticker._get_isyatirim().get_company_metrics(symbol)
-    price = ticker.info.get("last")
+    if live:
+        price = ticker.info.get("last")
     market_cap = metrics.get("market_cap")
 
     result = None
@@ -137,8 +148,9 @@ def quote(symbol: str) -> dict | None:
             },
         }
 
-    with _quote_guard:
-        _quote_cache[symbol] = (now, result)
+    if live:
+        with _quote_guard:
+            _quote_cache[symbol] = (now, result)
     return result
 
 
@@ -244,16 +256,21 @@ def ratios(symbol: str, refresh: bool = False, market: dict | None = None) -> di
     The three valuation ratios for one symbol, with the figures behind them.
 
     `market` lets a caller that already holds the price and market cap hand
-    them in, in the shape quote() returns: a scan over hundreds of symbols
-    gets both from a single screener request, and the per-symbol quote call is
-    what makes this slow.
+    them in, in the shape quote() returns, so a scan does not pay for the same
+    request twice. What it must not be handed is a market cap from a different
+    provider than quote()'s: a ratio built on one source and shown beside a
+    card built on another is two different numbers wearing one label, which is
+    how ATATP came to be listed at a P/E of 1.8 against the card's 6.6.
 
     Bir sembol için üç değerleme rasyosu ve arkasındaki rakamlar.
 
     `market`, fiyatı ve piyasa değerini zaten elinde tutan bir çağıranın
-    bunları quote()'un döndürdüğü biçimde geçirmesini sağlıyor: yüzlerce
-    sembolü tarayan bir iş ikisini de tek screener isteğinden alıyor ve bunu
-    yavaşlatan şey sembol başına atılan quote çağrısı.
+    bunları quote()'un döndürdüğü biçimde geçirmesini sağlıyor; böylece bir
+    tarama aynı isteği iki kez ödemiyor. Geçirilmemesi gereken şey, quote()'un
+    kaynağından BAŞKA bir sağlayıcının piyasa değeri: bir kaynaktan kurulup
+    başka bir kaynaktan kurulmuş kartın yanında gösterilen oran, tek etiket
+    taşıyan iki ayrı sayıdır -- ATATP'nin kartta 6,6 iken listede 1,8 F/K ile
+    durmasının sebebi buydu.
     """
     symbol = symbol.upper()
     statements = quarterly(

@@ -87,36 +87,36 @@ def _num(value) -> bool:
     return value is not None and isinstance(value, (int, float)) and not math.isnan(value)
 
 
-def _market() -> dict[str, dict]:
+def _market(symbol: str, close: float) -> dict | None:
     """
-    One screener request for the whole list: the last price and the market cap
-    per symbol, in the shape valuation.quote() returns, so the multiples can be
-    computed without a quote call per symbol.
+    One symbol's market cap, from the same provider the fundamentals card
+    uses, with the close this scan already has handed in so the live price
+    request is skipped. Same change, and for the same reason, as
+    opportunity._market(); that docstring carries the full account.
 
-    Tüm liste için tek screener isteği: sembol başına son fiyat ve piyasa
-    değeri, valuation.quote()'un döndürdüğü biçimde; böylece çarpanlar sembol
-    başına quote çağrısı atmadan hesaplanabiliyor.
+    The short version: this was one screener request for the whole list, and
+    the screener's market cap carries a share count that is not always the
+    current one. A stock that has done a bonus issue is priced on its old
+    share count, which halves or quarters its P/E, and the panel then shows a
+    multiple that disagrees with the stock's own fundamentals card.
+
+    Bir sembolün piyasa değeri, temel veri kartının kullandığı sağlayıcıdan;
+    bu taramanın elinde zaten olan kapanış geçirilerek, böylece canlı fiyat
+    isteği atlanıyor. opportunity._market() ile aynı değişiklik, aynı sebeple;
+    tam hikâye o açıklamada.
+
+    Kısası: burası tüm liste için tek bir screener isteğiydi ve screener'ın
+    piyasa değeri her zaman güncel olmayan bir pay adedi taşıyor. Bedelsiz
+    yapmış bir hisse eski pay adedine göre fiyatlanıyor, bu da F/K'sını yarıya
+    ya da dörde bölüyor; panel de hissenin kendi temel veri kartıyla tutmayan
+    bir çarpan gösteriyor.
     """
-    symbols = _load_tickers()
-    scanner = bp.TechnicalScanner()
-    scanner.set_universe(symbols)
-    scanner.add_condition("volume > 0")
-    scanner.add_column("market_cap_basic")
-    df = scanner.run(limit=len(symbols) + 50)
-
-    out = {}
-    for row in df.itertuples(index=False):
-        price = getattr(row, "close", None)
-        cap = getattr(row, "market_cap", None)
-        if not _num(price) or not _num(cap) or price <= 0:
-            continue
-        out[row.symbol] = {
-            "price": float(price),
-            "shares": float(cap) / float(price),
-            "marketCap": float(cap),
-            "provider": {},
-        }
-    return out
+    if close <= 0:
+        return None
+    try:
+        return valuation.quote(symbol, price=close)
+    except Exception:
+        return None
 
 
 def _history(symbol: str) -> pd.DataFrame | None:
@@ -195,12 +195,14 @@ def _fall(df: pd.DataFrame, days: int, close: float) -> dict | None:
 def _multiples(symbol: str, market: dict | None) -> dict:
     """
     P/E, P/B and EV/EBITDA from the statements on disk, priced with the market
-    cap the screener gave. Anything missing comes back as None rather than
+    cap _market() read from the fundamentals card's own provider, so the two
+    agree. Anything missing comes back as None rather than
     failing the row -- a stock with no profit has no P/E, and that is a fact
     about the stock, not an error.
 
-    F/K, PD/DD ve FD/FAVÖK; diskteki tablolardan, screener'ın verdiği piyasa
-    değeriyle fiyatlanmış. Eksik olan satırı düşürmek yerine None dönüyor --
+    F/K, PD/DD ve FD/FAVÖK; diskteki tablolardan, _market()'in temel veri
+    kartının kendi sağlayıcısından okuduğu piyasa değeriyle fiyatlanmış;
+    böylece ikisi tutuyor. Eksik olan satırı düşürmek yerine None dönüyor --
     kârı olmayan hissenin F/K'sı olmaz, bu da hisseye dair bir olgu, hata
     değil.
     """
@@ -221,7 +223,7 @@ def _multiples(symbol: str, market: dict | None) -> dict:
     return out
 
 
-def _analyze(symbol: str, market: dict | None) -> dict | None:
+def _analyze(symbol: str) -> dict | None:
     df = _history(symbol)
     if df is None:
         return None
@@ -233,6 +235,12 @@ def _analyze(symbol: str, market: dict | None) -> dict | None:
         return None
     if max(w["drop"] for w in windows.values()) < KEEP_MIN_DROP:
         return None
+
+    # After the filter: the market request is the slow part of the row, and a
+    # row that will not be published does not need it.
+    # Filtreden sonra: satırın yavaş kısmı bu istek ve yayınlanmayacak bir
+    # satır ona ihtiyaç duymuyor.
+    market = _market(symbol, close)
 
     ma = df["Close"].rolling(MA_PERIOD).mean().iloc[-1]
     vs_ma = (close / float(ma) - 1) * 100 if pd.notna(ma) and float(ma) > 0 else None
@@ -250,13 +258,12 @@ def _analyze(symbol: str, market: dict | None) -> dict | None:
 def _run() -> None:
     try:
         _state.update(done=0, total=0, failed=0, error=None)
-        market = _market()
         symbols = _load_tickers()
         _state.update(total=len(symbols))
 
         def work(symbol: str) -> dict | None:
             try:
-                return _analyze(symbol, market.get(symbol))
+                return _analyze(symbol)
             except Exception as e:
                 print(f"[drawdown] {symbol}: {e}")
                 with _lock:
