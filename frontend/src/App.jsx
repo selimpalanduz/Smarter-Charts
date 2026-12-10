@@ -2679,11 +2679,18 @@ function App() {
         anchorsVisibleRef.current = shown.anchors;
         crossVisibleRef.current = shown.maCross;
         refreshMarkers();
-        const lastIdx = loadedData.length - 1;
+        // Re-read on every refresh, not once at setup: a stale cache draws the
+        // chart with an older last bar, and the label would stay on that bar's
+        // change after the newest candles arrive.
+        // Her tazelemede yeniden okunuyor, kurulumda bir kez degil: bayat
+        // onbellek grafigi daha eski bir son barla ciziyor ve etiket, yeni
+        // mumlar geldikten sonra o barin degisimine takili kaliyor.
         const dailyChange = new DailyChangePrimitive();
-        dailyChange.setValue(
-          lastIdx >= 1 ? { price: loadedData[lastIdx].Close, pct: dailyChangePct(loadedData, lastIdx) } : null
-        );
+        const showDailyChange = (rows) => {
+          const i = rows.length - 1;
+          dailyChange.setValue(i >= 1 ? { price: rows[i].Close, pct: dailyChangePct(rows, i) } : null);
+        };
+        showDailyChange(loadedData);
         seriesMapRef.current.candle.attachPrimitive(dailyChange);
         chart.timeScale().fitContent();
 
@@ -2719,6 +2726,7 @@ function App() {
               loadedDataRef.current = loadedData;
               setQuote(buildQuote(loadedData));
               setUpdatedAt(new Date());
+              showDailyChange(loadedData);
               renderAllSeries(seriesMapRef.current, loadedData);
               refreshMarkers();
             } catch {
