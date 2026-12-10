@@ -10,11 +10,22 @@ function formatNum(value, locale) {
 const cell = { padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap' };
 const firstCell = { ...cell, textAlign: 'left' };
 
+// Kept in step with STREAK_MIN_RVOL in backend/volume_scanner.py: there it
+// decides which symbols get a previous-day reading, here which rows count as
+// a second day.
+// backend/volume_scanner.py'deki STREAK_MIN_RVOL ile ayni tutuluyor: orada
+// hangi sembollerin dun olcumu alacagini, burada hangi satirlarin ikinci gun
+// sayilacagini belirliyor.
+const STREAK_MIN_RVOL = 3;
+
+const isStreak = (row) => row.RVOL >= STREAK_MIN_RVOL && (row.RVOLPrev ?? 0) >= STREAK_MIN_RVOL;
+
 function VolumeScanWidget({ onSelectSymbol }) {
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [onlyBreakouts, setOnlyBreakouts] = useState(false);
+  const [onlyStreak, setOnlyStreak] = useState(false);
   const t = useT();
 
   async function loadScan(refresh = false) {
@@ -34,7 +45,9 @@ function VolumeScanWidget({ onSelectSymbol }) {
   }
 
   const hasScanned = results.length > 0 || error !== null;
-  const visibleRows = onlyBreakouts ? results.filter((r) => r.Breakout != null) : results;
+  const visibleRows = results.filter(
+    (r) => (!onlyBreakouts || r.Breakout != null) && (!onlyStreak || isStreak(r))
+  );
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -50,10 +63,16 @@ function VolumeScanWidget({ onSelectSymbol }) {
       {!hasScanned && !loading && <p className="stc-muted">{t.scanHint(563)}</p>}
 
       {hasScanned && (
-        <label className="stc-checkbox-row" style={{ fontSize: '13px', padding: '4px 0' }}>
-          <input type="checkbox" checked={onlyBreakouts} onChange={(e) => setOnlyBreakouts(e.target.checked)} />
-          {t.onlyBreakouts}
-        </label>
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          <label className="stc-checkbox-row" style={{ fontSize: '13px', padding: '4px 0' }}>
+            <input type="checkbox" checked={onlyBreakouts} onChange={(e) => setOnlyBreakouts(e.target.checked)} />
+            {t.onlyBreakouts}
+          </label>
+          <label className="stc-checkbox-row" style={{ fontSize: '13px', padding: '4px 0' }} title={t.streakTitle}>
+            <input type="checkbox" checked={onlyStreak} onChange={(e) => setOnlyStreak(e.target.checked)} />
+            {t.onlyStreak}
+          </label>
+        </div>
       )}
 
       {hasScanned && (
@@ -63,6 +82,7 @@ function VolumeScanWidget({ onSelectSymbol }) {
               <tr className="stc-mono" style={{ color: 'var(--text-dim)', fontSize: '11px', position: 'sticky', top: 0, background: 'var(--panel-bg)' }}>
                 <th style={firstCell}>{t.colSymbol}</th>
                 <th style={cell}>RVOL</th>
+                <th style={cell} title={t.prevRvolTitle}>{t.colPrevRvol}</th>
                 <th style={cell}>{t.colClose}</th>
                 <th style={cell} title={t.breakoutTitle}>{t.colBreakout}</th>
               </tr>
@@ -72,6 +92,9 @@ function VolumeScanWidget({ onSelectSymbol }) {
                 <tr key={row.Symbol} className="stc-row" onClick={() => onSelectSymbol(row.Symbol)}>
                   <td style={{ ...firstCell, color: 'var(--text-strong)', fontWeight: 600 }}>{row.Symbol}</td>
                   <td style={cell}>{formatNum(row.RVOL, t.locale)}</td>
+                  <td style={{ ...cell, color: isStreak(row) ? 'var(--up)' : 'var(--text-dim)' }}>
+                    {formatNum(row.RVOLPrev, t.locale)}
+                  </td>
                   <td style={cell}>{formatNum(row.Close, t.locale)}</td>
                   <td style={{ ...cell, color: row.Breakout != null ? 'var(--up)' : 'var(--text-dim)' }}>
                     {row.Breakout != null ? `↑ ${formatNum(row.Breakout, t.locale)}` : '-'}

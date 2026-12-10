@@ -29,6 +29,13 @@ BREAKOUT_MAX_CANDIDATES = 30
 BREAKOUT_WORKERS = 4
 HISTORY_CACHE_TTL = 3600
 
+# A second busy day in a row is the thing being looked for, so the previous
+# day's RVOL is only computed for symbols that are busy today.
+# Aranan sey ust uste ikinci hareketli gun oldugu icin, dunun RVOL'u yalnizca
+# bugun hareketli olan semboller icin hesaplaniyor.
+STREAK_MIN_RVOL = 3.0
+RVOL_WINDOW = 10
+
 _scan_cache: dict[str, tuple[float, list[dict]]] = {}
 _CACHE_KEY = "volume_scan"
 _history_cache: dict[str, tuple[float, pd.DataFrame]] = {}
@@ -67,6 +74,7 @@ def _run_scan() -> list[dict]:
     print(f"[scan] {len(results)}/{len(symbols)} sembol sonuç verdi")
     results.sort(key=lambda r: r["RVOL"], reverse=True)
     _attach_breakouts(results)
+    _attach_prev_rvol(results)
     return results
 
 
@@ -121,6 +129,46 @@ def _attach_breakouts(results: list[dict]) -> None:
 
     found = sum(1 for r in candidates if r["Breakout"] is not None)
     print(f"[scan] {len(candidates)} adaydan {found} tanesi direnç kırdı")
+
+
+def _prev_rvol(row: dict) -> float | None:
+    """
+    Yesterday's RVOL, by the same definition the screener uses for today's:
+    the day's volume over the average of the ten days before it, that day
+    excluded. Checked against the screener on ONCSM, AVOD and PEKGY, where
+    the two agree to the cent -- a different window would make "two days in a
+    row" compare two different measurements.
+
+    Dunun RVOL'u, screener'in bugun icin kullandigi tanimla ayni: o gunun
+    hacminin, kendisi haric onceki on gunun ortalamasina orani. Screener'a
+    karsi ONCSM, AVOD ve PEKGY'de denendi, ikisi kurusuna tutuyor -- baska bir
+    pencere "ust uste iki gun"u iki ayri olcumu karsilastirmaya cevirirdi.
+    """
+    df = _get_year_history(row["Symbol"])
+    if df is None or len(df) < RVOL_WINDOW + 2:
+        return None
+    volumes = df["Volume"].to_numpy(dtype=float)
+    base = volumes[-(RVOL_WINDOW + 2):-2]
+    average = base.mean()
+    if not average > 0:
+        return None
+    value = float(volumes[-2] / average)
+    if math.isnan(value):
+        return None
+    return round(value, 2)
+
+
+def _attach_prev_rvol(results: list[dict]) -> None:
+    candidates = [r for r in results if r["RVOL"] >= STREAK_MIN_RVOL]
+    for r in results:
+        r["RVOLPrev"] = None
+
+    with ThreadPoolExecutor(max_workers=BREAKOUT_WORKERS) as executor:
+        for row, value in zip(candidates, executor.map(_prev_rvol, candidates)):
+            row["RVOLPrev"] = value
+
+    streak = sum(1 for r in candidates if (r["RVOLPrev"] or 0) >= STREAK_MIN_RVOL)
+    print(f"[scan] {len(candidates)} hareketli sembolden {streak} tanesi ikinci gününde")
 
 
 def get_scan(force_refresh: bool = False) -> list[dict]:
