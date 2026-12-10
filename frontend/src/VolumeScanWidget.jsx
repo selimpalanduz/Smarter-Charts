@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { API_BASE } from './config.js';
+import CsvButton from './exportTable.jsx';
 import { useT } from './i18n.js';
 
 function formatNum(value, locale) {
@@ -26,6 +27,7 @@ function VolumeScanWidget({ onSelectSymbol }) {
   const [error, setError] = useState(null);
   const [onlyBreakouts, setOnlyBreakouts] = useState(false);
   const [onlyStreak, setOnlyStreak] = useState(false);
+  const tableRef = useRef(null);
   const t = useT();
 
   async function loadScan(refresh = false) {
@@ -53,9 +55,12 @@ function VolumeScanWidget({ onSelectSymbol }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span className="stc-panel-title">{t.volumeScan}</span>
-        <button className="stc-btn" onClick={() => loadScan(hasScanned)} disabled={loading}>
-          {loading ? '…' : hasScanned ? t.refresh : t.scan}
-        </button>
+        <span style={{ display: 'flex', gap: '6px' }}>
+          {visibleRows.length > 0 && <CsvButton tableRef={tableRef} name={t.volumeScan} />}
+          <button className="stc-btn" onClick={() => loadScan(hasScanned)} disabled={loading}>
+            {loading ? '…' : hasScanned ? t.refresh : t.scan}
+          </button>
+        </span>
       </div>
 
       {error && <p style={{ color: 'var(--down)', fontSize: '12px', margin: 0 }}>{error}</p>}
@@ -77,7 +82,7 @@ function VolumeScanWidget({ onSelectSymbol }) {
 
       {hasScanned && (
         <div style={{ overflowY: 'auto', maxHeight: '420px', border: '1px solid var(--panel-border)', borderRadius: '3px' }}>
-          <table style={{ width: '100%', fontSize: '12.5px', borderCollapse: 'collapse' }}>
+          <table ref={tableRef} style={{ width: '100%', fontSize: '12.5px', borderCollapse: 'collapse' }}>
             <thead>
               <tr className="stc-mono" style={{ color: 'var(--text-dim)', fontSize: '11px', position: 'sticky', top: 0, background: 'var(--panel-bg)' }}>
                 <th style={firstCell}>{t.colSymbol}</th>

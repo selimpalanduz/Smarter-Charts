@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import CsvButton from './exportTable.jsx';
 import { useT } from './i18n.js';
 import { SERIES } from './theme.js';
 import SymbolPicker from './SymbolPicker.jsx';
@@ -581,6 +582,8 @@ function PortfolioView({ onOpenChart }) {
   const locale = str.locale;
   const [benchmark, setBenchmark] = useState(DEFAULT_BENCHMARK);
   const [showForms, setShowForms] = useState(false);
+  const positionsRef = useRef(null);
+  const dividendsRef = useRef(null);
   const { data, error, loading, reload } = useOverview(benchmark);
 
   const totals = data?.totals;
@@ -680,8 +683,11 @@ function PortfolioView({ onOpenChart }) {
             str={str}
           />
 
-          <table className="stc-pf-table">
-            <caption className="stc-panel-title">{str.pfPositions}</caption>
+          <table ref={positionsRef} className="stc-pf-table">
+            <caption className="stc-panel-title">
+              <span>{str.pfPositions}</span>
+              <CsvButton tableRef={positionsRef} name={str.pfPositions} />
+            </caption>
             <thead>
               <tr>
                 <th scope="col">{str.pfSymbol}</th>
@@ -739,8 +745,11 @@ function PortfolioView({ onOpenChart }) {
           </table>
 
           {data.dividends.length > 0 && (
-            <table className="stc-pf-table stc-pf-table-divs">
-              <caption className="stc-panel-title">{str.pfDividendsReceived}</caption>
+            <table ref={dividendsRef} className="stc-pf-table stc-pf-table-divs">
+              <caption className="stc-panel-title">
+                <span>{str.pfDividendsReceived}</span>
+                <CsvButton tableRef={dividendsRef} name={str.pfDividendsReceived} />
+              </caption>
               <thead>
                 <tr>
                   <th scope="col">{str.pfDate}</th>
@@ -776,6 +785,7 @@ function PortfolioView({ onOpenChart }) {
 function TradeList({ onRemove, reloadKey, locale, str }) {
   const [rows, setRows] = useState([]);
   const [confirming, setConfirming] = useState(null);
+  const tradesRef = useRef(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -794,8 +804,11 @@ function TradeList({ onRemove, reloadKey, locale, str }) {
   if (rows.length === 0) return null;
 
   return (
-    <table className="stc-pf-table stc-pf-table-trades">
-      <caption className="stc-panel-title">{str.pfTrades}</caption>
+    <table ref={tradesRef} className="stc-pf-table stc-pf-table-trades">
+      <caption className="stc-panel-title">
+        <span>{str.pfTrades}</span>
+        <CsvButton tableRef={tradesRef} name={str.pfTrades} />
+      </caption>
       <thead>
         <tr>
           <th scope="col">{str.pfDate}</th>
@@ -989,9 +1002,18 @@ const PORTFOLIO_CSS = `
     font-size: 12px;
     margin-bottom: 18px;
   }
+  /* The download sits next to the title rather than at the table's right
+     edge: a caption box does not take the table's width, and chasing that
+     costs more than the alignment is worth. */
+  /* Indirme, tablonun sag kenarinda degil basligin yaninda duruyor: caption
+     kutusu tablonun genisligini almiyor ve bunun pesine dusmek, hizanin
+     degerinden pahaliya geliyor. */
   .stc-pf-table caption {
     text-align: left;
     padding-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
   }
   .stc-pf-table th,
   .stc-pf-table td {

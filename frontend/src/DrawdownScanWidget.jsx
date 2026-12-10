@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE } from './config.js';
+import CsvButton from './exportTable.jsx';
 import { useT } from './i18n.js';
 
 const POLL_MS = 2000;
@@ -118,6 +119,7 @@ function DrawdownScanWidget({ onSelectSymbol }) {
     evEbitda: { min: '', max: '' },
   });
   const timerRef = useRef(null);
+  const tableRef = useRef(null);
   const t = useT();
 
   async function load(start = false) {
@@ -162,16 +164,19 @@ function DrawdownScanWidget({ onSelectSymbol }) {
           <span className={`stc-fold-chevron ${open ? 'is-open' : ''}`} aria-hidden="true" />
           <span className="stc-panel-title">{t.drawdownScanTitle}</span>
         </button>
-        <button
-          className="stc-btn"
-          onClick={() => {
-            setOpen(true);
-            load(true);
-          }}
-          disabled={!scan || running}
-        >
-          {running ? t.drawdownScanProgress(scan.done, scan.total) : results.length ? t.refresh : t.scan}
-        </button>
+        <span style={{ display: 'flex', gap: '6px' }}>
+          {open && rows.length > 0 && <CsvButton tableRef={tableRef} name={t.drawdownScanTitle} />}
+          <button
+            className="stc-btn"
+            onClick={() => {
+              setOpen(true);
+              load(true);
+            }}
+            disabled={!scan || running}
+          >
+            {running ? t.drawdownScanProgress(scan.done, scan.total) : results.length ? t.refresh : t.scan}
+          </button>
+        </span>
       </div>
 
       {open && (
@@ -255,7 +260,7 @@ function DrawdownScanWidget({ onSelectSymbol }) {
                   borderRadius: '3px',
                 }}
               >
-                <table style={{ width: '100%', fontSize: '12.5px', borderCollapse: 'collapse' }}>
+                <table ref={tableRef} style={{ width: '100%', fontSize: '12.5px', borderCollapse: 'collapse' }}>
                   <thead>
                     <tr className="stc-mono" style={headRow}>
                       <th style={firstCell}>{t.colSymbol}</th>

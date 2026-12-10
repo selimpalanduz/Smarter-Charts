@@ -162,6 +162,12 @@ export const STRINGS = {
     scan: 'Scan',
     refresh: 'Refresh',
     scanHint: (n) => `Press "Scan" to scan ${n} symbols.`,
+    csvTitle: 'Download the list as CSV, as it is shown',
+    // Excel splits on the list separator of the system's language, so the
+    // file follows the language the panel is in.
+    // Excel, sistemin dilindeki liste ayiricisina gore boluyor; dosya da
+    // panelin dilini izliyor.
+    csvSeparator: ',',
     onlyBreakouts: 'Only resistance breakouts',
     onlyStreak: 'Two busy days in a row',
     streakTitle: 'RVOL above 3 both today and the day before',
@@ -780,6 +786,8 @@ Sector weighted by company size: ${c.weighted} (${c.indexSymbol}: ${c.index})`,
     scan: 'Tara',
     refresh: 'Yenile',
     scanHint: (n) => `${n} sembolü taramak için "Tara"ya bas.`,
+    csvTitle: 'Listeyi göründüğü gibi CSV indir',
+    csvSeparator: ';',
     onlyBreakouts: 'Sadece direnç kıranlar',
     onlyStreak: 'Üst üste iki hareketli gün',
     streakTitle: 'Hem bugün hem dün RVOL 3 üstü',

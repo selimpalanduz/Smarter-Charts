@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { API_BASE } from './config.js';
+import CsvButton from './exportTable.jsx';
 import { useT } from './i18n.js';
 
 const POLL_MS = 2000;
@@ -29,10 +30,10 @@ function excess(h) {
   return h.forwardPct != null && h.baselinePct != null ? h.forwardPct - h.baselinePct : null;
 }
 
-function ScanTable({ head, children }) {
+function ScanTable({ head, children, tableRef }) {
   return (
     <div style={{ overflowY: 'auto', maxHeight: '420px', border: '1px solid var(--panel-border)', borderRadius: '3px' }}>
-      <table style={{ width: '100%', fontSize: '12.5px', borderCollapse: 'collapse' }}>
+      <table ref={tableRef} style={{ width: '100%', fontSize: '12.5px', borderCollapse: 'collapse' }}>
         <thead>
           <tr className="stc-mono" style={headRow}>{head}</tr>
         </thead>
@@ -42,7 +43,7 @@ function ScanTable({ head, children }) {
   );
 }
 
-function RoundView({ results, onSelectSymbol }) {
+function RoundView({ results, onSelectSymbol, tableRef }) {
   const t = useT();
   const rows = results.filter((r) => r.round).sort((a, b) => b.round.z - a.round.z);
   const significant = rows.filter((r) => r.round.z >= SIGNIFICANT_Z).length;
@@ -50,6 +51,7 @@ function RoundView({ results, onSelectSymbol }) {
     <>
       <span className="stc-prose">{t.anchorScanIntro}</span>
       <ScanTable
+        tableRef={tableRef}
         head={
           <>
             <th style={firstCell}>{t.colSymbol}</th>
@@ -77,7 +79,7 @@ function RoundView({ results, onSelectSymbol }) {
   );
 }
 
-function High52View({ results, onSelectSymbol }) {
+function High52View({ results, onSelectSymbol, tableRef }) {
   const t = useT();
   const all = results.map((r) => r.high52).filter((h) => h?.tests);
   const tests = all.reduce((sum, h) => sum + h.tests, 0);
@@ -100,6 +102,7 @@ function High52View({ results, onSelectSymbol }) {
       {rows.length === 0 && <span className="stc-muted">{t.high52ScanEmpty}</span>}
       {rows.length > 0 && (
         <ScanTable
+          tableRef={tableRef}
           head={
             <>
               <th style={firstCell}>{t.colSymbol}</th>
@@ -166,6 +169,7 @@ function AnchorScanWidget({ onSelectSymbol }) {
   // 52 haftalık görünümden önce kaydedilen sonuçlarda bu alanlar yok.
   const results = (scan?.results ?? []).filter((r) => 'high52' in r && typeof r.high52 === 'object');
   const View = view === 'round' ? RoundView : High52View;
+  const tableRef = useRef(null);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }}>
@@ -178,16 +182,21 @@ function AnchorScanWidget({ onSelectSymbol }) {
             results out of sight. */}
         {/* Tarama başlatmak katlamayı açıyor: yoksa sonuçları görünmezken
             çalışırdı. */}
-        <button
-          className="stc-btn"
-          onClick={() => {
-            setOpen(true);
-            load(true);
-          }}
-          disabled={!scan || running}
-        >
-          {running ? t.anchorScanProgress(scan.done, scan.total) : results.length ? t.refresh : t.scan}
-        </button>
+        <span style={{ display: 'flex', gap: '6px' }}>
+          {open && results.length > 0 && (
+            <CsvButton tableRef={tableRef} name={`${t.anchorScanTitle} ${t.anchorScanViews[view]}`} />
+          )}
+          <button
+            className="stc-btn"
+            onClick={() => {
+              setOpen(true);
+              load(true);
+            }}
+            disabled={!scan || running}
+          >
+            {running ? t.anchorScanProgress(scan.done, scan.total) : results.length ? t.refresh : t.scan}
+          </button>
+        </span>
       </div>
 
       {open && (
@@ -204,7 +213,7 @@ function AnchorScanWidget({ onSelectSymbol }) {
           {scan?.updatedAt && <span style={{ fontSize: '12.5px', color: 'var(--text-faint)' }}>{t.anchorScanUpdated(scan.updatedAt)}</span>}
           {scan && !results.length && !running && <span className="stc-muted">{t.anchorScanHint}</span>}
 
-          {results.length > 0 && <View results={results} onSelectSymbol={onSelectSymbol} />}
+          {results.length > 0 && <View results={results} onSelectSymbol={onSelectSymbol} tableRef={tableRef} />}
         </>
       )}
     </div>

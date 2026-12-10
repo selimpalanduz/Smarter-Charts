@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE } from './config.js';
+import CsvButton from './exportTable.jsx';
 import { useT } from './i18n.js';
 
 // A sector row is the median of its members and the colour is that median
@@ -109,6 +110,7 @@ function SectorHeatWidget({ symbol, onSelectSymbol }) {
   const [state, setState] = useState({ status: 'loading' });
   const [period, setPeriod] = useState('1m');
   const [open, setOpen] = useState(null);
+  const tableRef = useRef(null);
   const t = useT();
 
   useEffect(() => {
@@ -173,10 +175,13 @@ function SectorHeatWidget({ symbol, onSelectSymbol }) {
 
   return (
     <div className="stc-heat">
-      <span className="stc-panel-title">{t.heatTitle}</span>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span className="stc-panel-title">{t.heatTitle}</span>
+        <CsvButton tableRef={tableRef} name={t.heatTitle} />
+      </div>
       <span className="stc-prose">{t.heatIntro}</span>
 
-      <table className="stc-heat-table">
+      <table ref={tableRef} className="stc-heat-table">
         <colgroup>
           <col />
           {periods.map((key) => (

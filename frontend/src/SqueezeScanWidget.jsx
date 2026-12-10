@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { API_BASE } from './config.js';
+import CsvButton from './exportTable.jsx';
 import { useT } from './i18n.js';
 
 const POLL_MS = 2000;
@@ -62,6 +63,7 @@ function SqueezeScanWidget({ onSelectSymbol }) {
   const running = scan?.running;
   const results = scan?.results ?? [];
   const nowCount = results.filter((r) => r.squeezeNow).length;
+  const tableRef = useRef(null);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }}>
@@ -70,16 +72,19 @@ function SqueezeScanWidget({ onSelectSymbol }) {
           <span className={`stc-fold-chevron ${open ? 'is-open' : ''}`} aria-hidden="true" />
           <span className="stc-panel-title">{t.squeezeScanTitle}</span>
         </button>
-        <button
-          className="stc-btn"
-          onClick={() => {
-            setOpen(true);
-            load(true);
-          }}
-          disabled={!scan || running}
-        >
-          {running ? t.squeezeScanProgress(scan.done, scan.total) : results.length ? t.refresh : t.scan}
-        </button>
+        <span style={{ display: 'flex', gap: '6px' }}>
+          {open && results.length > 0 && <CsvButton tableRef={tableRef} name={t.squeezeScanTitle} />}
+          <button
+            className="stc-btn"
+            onClick={() => {
+              setOpen(true);
+              load(true);
+            }}
+            disabled={!scan || running}
+          >
+            {running ? t.squeezeScanProgress(scan.done, scan.total) : results.length ? t.refresh : t.scan}
+          </button>
+        </span>
       </div>
 
       {open && (
@@ -126,7 +131,7 @@ function SqueezeScanWidget({ onSelectSymbol }) {
                   borderRadius: '3px',
                 }}
               >
-                <table style={{ width: '100%', fontSize: '12.5px', borderCollapse: 'collapse' }}>
+                <table ref={tableRef} style={{ width: '100%', fontSize: '12.5px', borderCollapse: 'collapse' }}>
                   <thead>
                     <tr className="stc-mono" style={headRow}>
                       <th style={firstCell}>{t.colSymbol}</th>

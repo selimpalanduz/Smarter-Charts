@@ -167,3 +167,10 @@ export const MoreIcon = (p) => (
     <circle cx="19" cy="12" r="1.1" fill="currentColor" />
   </Icon>
 );
+export const DownloadIcon = (p) => (
+  <Icon {...p}>
+    <path d="M12 4v10" />
+    <path d="M8 11l4 4 4-4" />
+    <path d="M5 19h14" />
+  </Icon>
+);
