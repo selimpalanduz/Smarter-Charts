@@ -8,7 +8,7 @@ const RECENTS_MAX = 8;
 function readRecents() {
   try {
     const raw = JSON.parse(localStorage.getItem(RECENTS_KEY));
-    return Array.isArray(raw) ? raw.filter((s) => typeof s === 'string') : [];
+    return Array.isArray(raw) ? raw.filter((s) => typeof s === 'string' && s) : [];
   } catch {
     return [];
   }
@@ -56,6 +56,9 @@ function SymbolPicker({ symbol, onSelect, inputRef }) {
 
   useEffect(() => {
     setQuery(symbol);
+    // A picker that starts empty has nothing to remember yet.
+    // Boş başlayan seçicinin henüz hatırlayacağı bir şey yok.
+    if (!symbol) return;
     setRecents((prev) => {
       const next = [symbol, ...prev.filter((s) => s !== symbol)].slice(0, RECENTS_MAX);
       writeRecents(next);

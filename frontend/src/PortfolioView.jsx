@@ -5,14 +5,22 @@ import { SERIES } from './theme.js';
 import SymbolPicker from './SymbolPicker.jsx';
 import { addAction, addTrade, deleteTrade, fetchTrades, useOverview } from './portfolioApi.js';
 
-// The portfolio line and the benchmark line, in that order. Two series, so a
-// legend is always on screen and both lines are labelled at their own end --
-// identity never rests on colour alone.
-// Portföy çizgisi ve ölçüt çizgisi, bu sırayla. İki seri var; bu yüzden
-// gösterge her zaman ekranda ve iki çizgi kendi ucunda etiketli — kimlik
-// hiçbir zaman yalnızca renge dayanmıyor.
+// The portfolio line and the benchmark line, in that order. A legend is always
+// on screen and every line is labelled at its own end -- identity never rests
+// on colour alone.
+// Portföy çizgisi ve ölçüt çizgisi, bu sırayla. Gösterge her zaman ekranda ve
+// her çizgi kendi ucunda etiketli — kimlik hiçbir zaman yalnızca renge
+// dayanmıyor.
 const LINE_PORTFOLIO = SERIES[0];
 const LINE_BENCHMARK = SERIES[1];
+// One colour per slot, not per position in the list: taking a stock off must
+// not repaint the ones that stay. The backend caps the list at the same number.
+// Renk listedeki sıraya değil yuvaya ait: bir hisseyi çıkarmak kalanları
+// yeniden boyamamalı. Arka uç da listeyi aynı sayıda sınırlıyor.
+const COMPARE_COLORS = [SERIES[2], '#d1495b', '#9b6bd1'];
+const EMPTY_SLOTS = COMPARE_COLORS.map(() => null);
+const SYMBOL_SHAPE = /^[A-Z0-9.]{1,20}$/;
+const LABEL_GAP = 13;
 
 const CHART_HEIGHT = 260;
 const PAD = { top: 16, right: 76, bottom: 26, left: 68 };
@@ -72,48 +80,61 @@ function niceTicks(min, max, count = 4) {
   return out;
 }
 
-function ValueChart({ series, benchSeries, benchSymbol, locale, str }) {
+// End labels in their lines' order from the top, pushed apart where they would
+// overlap and then lifted back if that ran them off the plot. Only the text
+// moves; the lines are untouched.
+// Uç etiketleri çizgilerinin yukarıdan aşağı sırasında; üst üste binecekleri
+// yerde ayrılıyor, bu onları alandan taşırırsa geri yukarı alınıyor. Yalnızca
+// yazı kayıyor, çizgilere dokunulmuyor.
+function spreadLabels(labels, bottom) {
+  const out = [...labels].sort((a, b) => a.y - b.y);
+  for (let i = 1; i < out.length; i += 1) {
+    out[i] = { ...out[i], y: Math.max(out[i].y, out[i - 1].y + LABEL_GAP) };
+  }
+  for (let i = out.length - 1; i >= 0; i -= 1) {
+    const limit = i === out.length - 1 ? bottom : out[i + 1].y - LABEL_GAP;
+    out[i] = { ...out[i], y: Math.min(out[i].y, limit) };
+  }
+  return out;
+}
+
+function ValueChart({ series, lines, unit, locale, str }) {
   const wrapRef = useRef(null);
   const width = useWidth(wrapRef);
   const [hover, setHover] = useState(null);
 
   const model = useMemo(() => {
-    if (!series || series.length < 2) return null;
-    const ours = series.map((r) => r.total);
-    const theirs = benchSeries && benchSeries.length === series.length ? benchSeries.map((r) => r.total) : null;
-    const pool = theirs ? ours.concat(theirs) : ours;
-    // No forced zero baseline. Both lines start at the same lira on the day of
-    // the first trade, so what the reader is here for is the gap that opens
+    if (!series || series.length < 2 || lines.length === 0) return null;
+    const pool = lines.flatMap((l) => l.values).filter((v) => v != null);
+    if (pool.length === 0) return null;
+    // No forced zero baseline. Every line starts at the same lira on the day
+    // of the first trade, so what the reader is here for is the gap that opens
     // between them; anchoring at zero squeezes that gap into a sliver. A zero
     // baseline is a bar-chart rule, not a line-chart one.
-    // Sıfır taban zorlanmıyor. İki çizgi de ilk işlem günü aynı liradan
+    // Sıfır taban zorlanmıyor. Bütün çizgiler ilk işlem günü aynı liradan
     // başlıyor; okuyanın derdi aralarında açılan fark. Sıfıra çakmak o farkı
     // kıl payı bir şeye sıkıştırıyor. Sıfır taban çubuk grafiğin kuralı,
     // çizginin değil.
     const lo = Math.min(...pool);
     const hi = Math.max(...pool);
     const pad = hi > lo ? (hi - lo) * 0.08 : Math.max(Math.abs(hi) * 0.08, 1);
-    const min = Math.max(lo - pad, 0);
+    const min = unit === 'pct' ? lo - pad : Math.max(lo - pad, 0);
     const max = hi + pad;
     const plotW = Math.max(width - PAD.left - PAD.right, 10);
     const plotH = CHART_HEIGHT - PAD.top - PAD.bottom;
-    const x = (i) => PAD.left + (series.length === 1 ? 0 : (i / (series.length - 1)) * plotW);
+    const x = (i) => PAD.left + (i / (series.length - 1)) * plotW;
     const y = (v) => PAD.top + (max === min ? plotH / 2 : (1 - (v - min) / (max - min)) * plotH);
-    const path = (values) => values.map((v, i) => `${x(i)},${y(v)}`).join(' ');
-    return {
-      min,
-      max,
-      x,
-      y,
-      plotW,
-      plotH,
-      ours,
-      theirs,
-      oursPath: path(ours),
-      theirsPath: theirs ? path(theirs) : null,
-      ticks: niceTicks(min, max),
-    };
-  }, [series, benchSeries, width]);
+    // A symbol listed after the first trade has no value before that day; its
+    // line starts where its prices do.
+    // İlk işlemden sonra borsaya gelen sembolün o günden önce değeri yok;
+    // çizgisi fiyatlarının başladığı yerden başlıyor.
+    const path = (values) =>
+      values
+        .map((v, i) => (v == null ? null : `${x(i)},${y(v)}`))
+        .filter(Boolean)
+        .join(' ');
+    return { x, y, plotW, paths: lines.map((l) => path(l.values)), ticks: niceTicks(min, max) };
+  }, [series, lines, unit, width]);
 
   function onMove(event) {
     if (!model) return;
@@ -133,44 +154,33 @@ function ValueChart({ series, benchSeries, benchSymbol, locale, str }) {
   }
 
   const last = series.length - 1;
-  // When the two lines finish close together their end labels would sit on top
-  // of each other, so they are pushed apart around their midpoint. The lines
-  // themselves are untouched -- only the text moves.
-  // İki çizgi birbirine yakın bittiğinde uç etiketleri üst üste binerdi; bu
-  // yüzden orta noktaları etrafında ayrılıyorlar. Çizgilere dokunulmuyor,
-  // sadece yazı kayıyor.
-  const endLabels = (() => {
-    const ourY = model.y(model.ours[last]);
-    if (!model.theirs) return { ourY, theirY: null };
-    const theirY = model.y(model.theirs[last]);
-    const gap = Math.abs(ourY - theirY);
-    const need = 13;
-    if (gap >= need) return { ourY, theirY };
-    const mid = (ourY + theirY) / 2;
-    const half = need / 2;
-    return ourY <= theirY
-      ? { ourY: mid - half, theirY: mid + half }
-      : { ourY: mid + half, theirY: mid - half };
-  })();
-  const point = hover == null ? null : series[hover];
-  const benchPoint = hover == null || !model.theirs ? null : benchSeries[hover];
-  const tipX = hover == null ? 0 : model.x(hover);
+  const show = (value) => (unit === 'pct' ? pct(value, locale) : money(value, locale));
+  const endLabels = spreadLabels(
+    lines
+      .filter((l) => l.values[last] != null)
+      .map((l) => ({ key: l.key, text: l.short, color: l.color, y: model.y(l.values[last]) })),
+    CHART_HEIGHT - PAD.bottom,
+  );
+  // A deleted trade can shorten the series under a resting pointer.
+  // Silinen bir işlem, duran imlecin altındaki seriyi kısaltabiliyor.
+  const at = hover == null || hover > last ? null : hover;
+  const point = at == null ? null : series[at];
+  const tipX = at == null ? 0 : model.x(at);
   const tipSide = tipX > width / 2 ? -1 : 1;
 
   return (
     <div className="stc-pf-chart" ref={wrapRef}>
       <div className="stc-pf-legend">
-        <span className="stc-pf-legend-item">
-          <span className="stc-pf-swatch" style={{ background: LINE_PORTFOLIO }} />
-          {str.pfChartPortfolio}
-        </span>
-        {model.theirs && (
-          <span className="stc-pf-legend-item">
-            <span className="stc-pf-swatch" style={{ background: LINE_BENCHMARK }} />
-            {str.pfChartBenchmark(benchSymbol)}
+        {lines.map((l) => (
+          <span key={l.key} className="stc-pf-legend-item">
+            <span className="stc-pf-swatch" style={{ background: l.color }} />
+            {l.name}
+            <b className={toneOf(l.returnPct)}>{pct(l.returnPct, locale)}</b>
           </span>
-        )}
-        <span className="stc-pf-legend-note stc-muted">{str.pfChartNote}</span>
+        ))}
+        <span className="stc-pf-legend-note stc-muted">
+          {unit === 'pct' ? str.pfChartNotePct : str.pfChartNote}
+        </span>
       </div>
 
       <svg
@@ -189,11 +199,11 @@ function ValueChart({ series, benchSeries, benchSymbol, locale, str }) {
               y1={model.y(tick)}
               x2={width - PAD.right}
               y2={model.y(tick)}
-              stroke="var(--grid-color)"
+              stroke={unit === 'pct' && Math.abs(tick) < 1e-9 ? 'var(--crosshair)' : 'var(--grid-color)'}
               strokeWidth="1"
             />
             <text x={PAD.left - 8} y={model.y(tick) + 4} textAnchor="end" className="stc-pf-axis">
-              {money(tick, locale)}
+              {show(tick)}
             </text>
           </g>
         ))}
@@ -205,45 +215,35 @@ function ValueChart({ series, benchSeries, benchSymbol, locale, str }) {
           {series[last].date}
         </text>
 
-        {model.theirsPath && (
-          <polyline
-            points={model.theirsPath}
-            fill="none"
-            stroke={LINE_BENCHMARK}
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
-        <polyline
-          points={model.oursPath}
-          fill="none"
-          stroke={LINE_PORTFOLIO}
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
+        {/* Drawn last to first, so the portfolio's own line stays on top. */}
+        {/* Sondan başa çiziliyor; portföyün kendi çizgisi en üstte kalıyor. */}
+        {lines
+          .map((l, i) => (
+            <polyline
+              key={l.key}
+              points={model.paths[i]}
+              fill="none"
+              stroke={l.color}
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ))
+          .reverse()}
 
-        <text
-          x={width - PAD.right + 8}
-          y={endLabels.ourY + 4}
-          className="stc-pf-endlabel"
-          fill={LINE_PORTFOLIO}
-        >
-          {str.pfYou}
-        </text>
-        {model.theirs && (
+        {endLabels.map((l) => (
           <text
+            key={l.key}
             x={width - PAD.right + 8}
-            y={endLabels.theirY + 4}
+            y={l.y + 4}
             className="stc-pf-endlabel"
-            fill={LINE_BENCHMARK}
+            fill={l.color}
           >
-            {benchSymbol}
+            {l.text}
           </text>
-        )}
+        ))}
 
-        {hover != null && (
+        {at != null && (
           <g>
             <line
               x1={tipX}
@@ -253,11 +253,11 @@ function ValueChart({ series, benchSeries, benchSymbol, locale, str }) {
               stroke="var(--crosshair)"
               strokeWidth="1"
             />
-            <circle cx={tipX} cy={model.y(model.ours[hover])} r="4.5" fill={LINE_PORTFOLIO}
-                    stroke="var(--panel-bg)" strokeWidth="2" />
-            {model.theirs && (
-              <circle cx={tipX} cy={model.y(model.theirs[hover])} r="4.5" fill={LINE_BENCHMARK}
-                      stroke="var(--panel-bg)" strokeWidth="2" />
+            {lines.map((l) =>
+              l.values[at] == null ? null : (
+                <circle key={l.key} cx={tipX} cy={model.y(l.values[at])} r="4.5" fill={l.color}
+                        stroke="var(--panel-bg)" strokeWidth="2" />
+              ),
             )}
           </g>
         )}
@@ -272,18 +272,13 @@ function ValueChart({ series, benchSeries, benchSymbol, locale, str }) {
           }}
         >
           <div className="stc-pf-tip-date">{point.date}</div>
-          <div className="stc-pf-tip-row">
-            <span className="stc-pf-swatch" style={{ background: LINE_PORTFOLIO }} />
-            {str.pfChartPortfolio}
-            <b>{money(point.total, locale)}</b>
-          </div>
-          {benchPoint && (
-            <div className="stc-pf-tip-row">
-              <span className="stc-pf-swatch" style={{ background: LINE_BENCHMARK }} />
-              {benchSymbol}
-              <b>{money(benchPoint.total, locale)}</b>
+          {lines.map((l) => (
+            <div key={l.key} className="stc-pf-tip-row">
+              <span className="stc-pf-swatch" style={{ background: l.color }} />
+              {l.key === 'portfolio' ? l.name : l.short}
+              <b>{show(l.values[at])}</b>
             </div>
-          )}
+          ))}
           <div className="stc-pf-tip-row stc-muted">
             {str.pfNetCash}
             <b>{money(point.invested, locale)}</b>
@@ -296,6 +291,71 @@ function ValueChart({ series, benchSeries, benchSymbol, locale, str }) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// What goes on the chart next to the portfolio: the holdings as one-click
+// toggles, and a picker for anything else on the exchange.
+// Grafikte portföyün yanına ne geleceği: eldeki hisseler tek tıkla, borsadaki
+// geri kalan her şey için de bir seçici.
+function CompareBar({ holdings, slots, onToggle, unit, onUnit, str }) {
+  // Remounts the picker after each pick, which is what empties it.
+  // Her seçimden sonra seçiciyi yeniden kuruyor; onu boşaltan şey bu.
+  const [picks, setPicks] = useState(0);
+  const full = !slots.includes(null);
+  const others = slots.filter((s) => s && !holdings.includes(s));
+
+  return (
+    <div className="stc-pf-compare">
+      <span className="stc-pf-compare-label">{str.pfCompareAdd}</span>
+      {[...holdings, ...others].map((symbol) => {
+        const slot = slots.indexOf(symbol);
+        const on = slot >= 0;
+        return (
+          <button
+            key={symbol}
+            type="button"
+            className="stc-btn"
+            aria-pressed={on}
+            disabled={!on && full}
+            title={on ? str.pfCompareRemove(symbol) : str.pfCompareToggle(symbol)}
+            style={on ? { borderColor: COMPARE_COLORS[slot] } : undefined}
+            onClick={() => onToggle(symbol)}
+          >
+            {on && <span className="stc-pf-swatch" style={{ background: COMPARE_COLORS[slot] }} />}
+            {symbol}
+            {on && ' ×'}
+          </button>
+        );
+      })}
+      {full ? (
+        <span className="stc-muted">{str.pfCompareFull(slots.length)}</span>
+      ) : (
+        <SymbolPicker
+          key={picks}
+          symbol=""
+          onSelect={(symbol) => {
+            // Picking one already drawn leaves it drawn; only its button removes it.
+            // Zaten çizili olanı seçmek onu kaldırmıyor; kaldıran kendi düğmesi.
+            if (!slots.includes(symbol)) onToggle(symbol);
+            setPicks((n) => n + 1);
+          }}
+        />
+      )}
+      <div className="stc-seg" role="group" aria-label={str.pfChartUnit}>
+        {[['lira', '₺'], ['pct', '%']].map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={unit === key ? 'is-active' : ''}
+            aria-pressed={unit === key}
+            onClick={() => onUnit(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -581,13 +641,72 @@ function PortfolioView({ onOpenChart }) {
   const str = useT();
   const locale = str.locale;
   const [benchmark, setBenchmark] = useState(DEFAULT_BENCHMARK);
+  const [slots, setSlots] = useState(EMPTY_SLOTS);
+  const [unit, setUnit] = useState('lira');
   const [showForms, setShowForms] = useState(false);
   const positionsRef = useRef(null);
   const dividendsRef = useRef(null);
-  const { data, error, loading, reload } = useOverview(benchmark);
+  const { data, error, loading, reload } = useOverview(
+    benchmark,
+    slots.filter((s) => s && s !== benchmark).join(','),
+  );
 
   const totals = data?.totals;
   const bench = data?.benchmark;
+
+  function toggleCompare(symbol) {
+    setSlots((prev) => {
+      if (prev.includes(symbol)) return prev.map((s) => (s === symbol ? null : s));
+      const free = prev.indexOf(null);
+      if (free < 0 || symbol === benchmark || !SYMBOL_SHAPE.test(symbol)) return prev;
+      return prev.map((s, i) => (i === free ? symbol : s));
+    });
+  }
+
+  function chooseBenchmark(symbol) {
+    const next = symbol || DEFAULT_BENCHMARK;
+    setBenchmark(next);
+    // Already on the chart as an extra line: it becomes the benchmark, and
+    // its slot is freed rather than held by a line that is not drawn.
+    // Zaten ek çizgi olarak grafikte: artık ölçüt o, yuvası da çizilmeyen
+    // bir çizgiyle dolu kalmak yerine boşalıyor.
+    setSlots((prev) => prev.map((s) => (s === next ? null : s)));
+  }
+
+  const chartLines = useMemo(() => {
+    if (!data?.series?.length) return [];
+    const base = data.series;
+    const valuesOf = (rows) =>
+      rows.map((r, i) => {
+        if (r.total == null) return null;
+        if (unit === 'lira') return r.total;
+        return base[i].paid_in > 0 ? ((r.total - base[i].invested) / base[i].paid_in) * 100 : null;
+      });
+    const line = (entry, color) => ({
+      key: entry.symbol,
+      name: str.pfChartBenchmark(entry.symbol),
+      short: entry.symbol,
+      color,
+      returnPct: entry.total_return_pct,
+      values: valuesOf(entry.series),
+    });
+    const out = [
+      {
+        key: 'portfolio',
+        name: str.pfChartPortfolio,
+        short: str.pfYou,
+        color: LINE_PORTFOLIO,
+        returnPct: data.totals.total_return_pct,
+        values: valuesOf(base),
+      },
+    ];
+    if (data.benchmark) out.push(line(data.benchmark, LINE_BENCHMARK));
+    for (const entry of data.compare ?? []) {
+      const slot = slots.indexOf(entry.symbol);
+      if (slot >= 0) out.push(line(entry, COMPARE_COLORS[slot]));
+    }
+    return out;
+  }, [data, slots, unit, str]);
 
   async function removeTrade(id) {
     await deleteTrade(id).catch(() => null);
@@ -608,7 +727,7 @@ function PortfolioView({ onOpenChart }) {
         <div className="stc-vrule" />
         <div className="stc-pf-bench">
           <label>{str.pfBenchmark}</label>
-          <SymbolPicker symbol={benchmark} onSelect={(s) => setBenchmark(s || DEFAULT_BENCHMARK)} />
+          <SymbolPicker symbol={benchmark} onSelect={chooseBenchmark} />
         </div>
         <button
           type="button"
@@ -675,13 +794,15 @@ function PortfolioView({ onOpenChart }) {
             </ul>
           )}
 
-          <ValueChart
-            series={data.series}
-            benchSeries={bench?.series}
-            benchSymbol={bench?.symbol}
-            locale={locale}
+          <CompareBar
+            holdings={data.positions.map((p) => p.symbol).filter((s) => s !== benchmark)}
+            slots={slots}
+            onToggle={toggleCompare}
+            unit={unit}
+            onUnit={setUnit}
             str={str}
           />
+          <ValueChart series={data.series} lines={chartLines} unit={unit} locale={locale} str={str} />
 
           <table ref={positionsRef} className="stc-pf-table">
             <caption className="stc-panel-title">
@@ -930,6 +1051,23 @@ const PORTFOLIO_CSS = `
     font-size: 12px;
     line-height: 1.5;
   }
+  .stc-pf-compare {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+    font-size: 11.5px;
+  }
+  .stc-pf-compare-label {
+    font-size: 11px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-right: 2px;
+  }
+  .stc-pf-compare .stc-pf-swatch { margin-right: 6px; }
+  .stc-pf-compare .stc-seg { margin-left: auto; }
   .stc-pf-chart {
     position: relative;
     background: var(--panel-bg);

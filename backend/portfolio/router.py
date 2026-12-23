@@ -39,6 +39,12 @@ MAX_PRICE = 1e9
 MAX_FEE = 1e9
 MAX_ACTION_VALUE = 1e9
 
+# Extra lines on the value chart. Each one is a symbol's prices to load, and
+# past three more the lines stop being tellable apart.
+# Deger grafigindeki ek cizgiler. Her biri yuklenecek bir sembol fiyati
+# demek; ucten fazlasinda cizgiler zaten birbirinden ayirt edilemiyor.
+MAX_COMPARE = 3
+
 
 class TradeIn(BaseModel):
     symbol: str = Field(min_length=1, max_length=20)
@@ -162,9 +168,15 @@ def remove_action(action_id: int):
 
 
 @router.get("/overview")
-def get_overview(benchmark: str | None = None):
-    """Positions, totals, the value series, and one symbol to read it against."""
+def get_overview(benchmark: str | None = None, compare: str | None = None):
+    """Positions, totals, the value series, and the symbols to read it against.
+
+    `compare` is a comma-separated list of extra symbols for the chart.
+    """
+    extra = list(dict.fromkeys(check_symbol(s) for s in compare.split(","))) if compare else []
+    if len(extra) > MAX_COMPARE:
+        raise HTTPException(status_code=400, detail={"code": "too_many_symbols", "max": MAX_COMPARE})
     try:
-        return performance.overview(benchmark)
+        return performance.overview(benchmark, extra)
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e))

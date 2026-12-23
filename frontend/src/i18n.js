@@ -510,6 +510,12 @@ Sector weighted by company size: ${c.weighted} (${c.indexSymbol}: ${c.index})`,
     pfChartPortfolio: 'Your portfolio',
     pfChartBenchmark: (symbol) => `${symbol}, same money`,
     pfChartNote: 'Value plus dividends collected, in lira.',
+    pfChartNotePct: 'Gain or loss so far, as a share of the cash paid in up to that day.',
+    pfChartUnit: 'Chart unit',
+    pfCompareAdd: 'Add to chart',
+    pfCompareToggle: (symbol) => `Show the same money in ${symbol}`,
+    pfCompareRemove: (symbol) => `Take ${symbol} off the chart`,
+    pfCompareFull: (max) => `${max} stocks at most. Take one off to add another.`,
     pfChartAria: 'Portfolio value over time, against the chosen comparison',
     pfChartTooShort: 'There is not enough history yet to draw a line.',
     pfYou: 'You',
@@ -521,6 +527,7 @@ Sector weighted by company size: ${c.weighted} (${c.indexSymbol}: ${c.index})`,
       no_prices: (note) => `${note.symbol}: no price history could be found, so it has no value here.`,
       prices_refreshing: (note) =>
         `${note.symbol}: the most recent prices are still being fetched. The figures will firm up in a moment.`,
+      no_benchmark_prices: (note) => `${note.symbol}: no price history could be found, so it cannot be compared.`,
       benchmark_without_dividends: (note) =>
         `${note.symbol} is a price index: it carries no dividends of its own. Your side of the comparison includes the dividends you collected, so the index is slightly flattered against — read the gap with that in mind.`,
       benchmark_history_short: (note) =>
@@ -1153,6 +1160,12 @@ Fark: ${c.diff}
     pfChartPortfolio: 'Senin portföyün',
     pfChartBenchmark: (symbol) => `${symbol}, aynı para`,
     pfChartNote: 'Değer artı toplanan temettü, lira olarak.',
+    pfChartNotePct: 'O güne kadarki kâr/zarar, o güne kadar ödenen paraya oranla.',
+    pfChartUnit: 'Grafik birimi',
+    pfCompareAdd: 'Grafiğe ekle',
+    pfCompareToggle: (symbol) => `Aynı para ${symbol}'de olsaydı, göster`,
+    pfCompareRemove: (symbol) => `${symbol} çizgisini kaldır`,
+    pfCompareFull: (max) => `En fazla ${max} hisse. Yenisi için birini çıkar.`,
     pfChartAria: 'Portföy değerinin zaman içindeki seyri, seçilen kıyasla birlikte',
     pfChartTooShort: 'Çizgi çizmek için yeterli geçmiş yok.',
     pfYou: 'Sen',
@@ -1164,6 +1177,7 @@ Fark: ${c.diff}
       no_prices: (note) => `${note.symbol}: fiyat geçmişi bulunamadı, bu yüzden burada değeri yok.`,
       prices_refreshing: (note) =>
         `${note.symbol}: en güncel fiyatlar hâlâ çekiliyor. Rakamlar birazdan netleşecek.`,
+      no_benchmark_prices: (note) => `${note.symbol}: fiyat geçmişi bulunamadı, bu yüzden kıyaslanamıyor.`,
       benchmark_without_dividends: (note) =>
         `${note.symbol} bir fiyat endeksi: kendi temettüsü yok. Kıyasın senin tarafın topladığın temettüyü içeriyor, endeks tarafı içermiyor; yani aradaki farkı endeksin biraz aleyhine okuduğunu bil.`,
       benchmark_history_short: (note) =>

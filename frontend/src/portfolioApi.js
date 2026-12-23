@@ -65,7 +65,11 @@ export function fetchActions(symbol) {
 // Tek istek bütün ekranı taşıyor: pozisyonlar, toplamlar, iki seri ve notlar.
 // Bölmek, fiyat önbelleği altlarında tazelenirken tablo ile grafiğin "bugün"
 // konusunda ayrışmasına izin vermek olurdu.
-export function useOverview(benchmark) {
+// `compare` is a comma-separated string, not an array, so the effect below
+// re-runs on a changed list rather than on every render's new array.
+// `compare` dizi değil virgüllü metin; böylece aşağıdaki effect her render'ın
+// yeni dizisinde değil, liste gerçekten değişince çalışıyor.
+export function useOverview(benchmark, compare = '') {
   const [state, setState] = useState({ data: null, error: null, loading: true });
   const [nonce, setNonce] = useState(0);
 
@@ -74,9 +78,11 @@ export function useOverview(benchmark) {
   useEffect(() => {
     let cancelled = false;
     setState((prev) => ({ ...prev, loading: true }));
-    const query = benchmark ? `?benchmark=${encodeURIComponent(benchmark)}` : '';
+    const params = new URLSearchParams();
+    if (benchmark) params.set('benchmark', benchmark);
+    if (compare) params.set('compare', compare);
 
-    send(`/overview${query}`)
+    send(`/overview?${params}`)
       .then((data) => {
         if (!cancelled) setState({ data, error: null, loading: false });
       })
@@ -87,7 +93,7 @@ export function useOverview(benchmark) {
     return () => {
       cancelled = true;
     };
-  }, [benchmark, nonce]);
+  }, [benchmark, compare, nonce]);
 
   return { ...state, reload };
 }

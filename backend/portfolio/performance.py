@@ -49,6 +49,7 @@ from datetime import date as date_cls
 import pandas as pd
 
 import price_cache
+from indices import is_index
 
 from . import actions as actions_mod
 from . import store
@@ -219,11 +220,20 @@ def _value_series(closes, shares, dividends, all_trades) -> list[dict]:
         value = value.add((price * held).fillna(0.0), fill_value=0.0)
 
     invested = pd.Series(0.0, index=index)
+    # Buys only, never reduced by a sale: the running form of the base every
+    # percentage on this screen divides by, so the chart's last point and the
+    # return tile are the same figure.
+    # Yalnizca alimlar, satisla azalmiyor: bu ekrandaki her yuzdenin boldugu
+    # tabanin yuruyen hali; boylece grafigin son noktasi ile getiri kutucugu
+    # ayni rakam.
+    paid_in = pd.Series(0.0, index=index)
     for t in all_trades:
         day = pd.Timestamp(t["date"]).normalize()
         cash = t["quantity"] * t["price"]
         signed = cash + t["fee"] if t["side"] == "buy" else -(cash - t["fee"])
         invested.loc[invested.index >= day] += signed
+        if t["side"] == "buy":
+            paid_in.loc[paid_in.index >= day] += signed
 
     div_cum = pd.Series(0.0, index=index)
     for d in dividends:
@@ -235,6 +245,7 @@ def _value_series(closes, shares, dividends, all_trades) -> list[dict]:
             "date": day.strftime("%Y-%m-%d"),
             "value": round(float(value.loc[day]), 2),
             "invested": round(float(invested.loc[day]), 2),
+            "paid_in": round(float(paid_in.loc[day]), 2),
             "dividends": round(float(div_cum.loc[day]), 2),
             "total": round(float(value.loc[day] + div_cum.loc[day]), 2),
         }
@@ -320,7 +331,7 @@ def _benchmark(symbol, all_trades, series, start, today, notes, paid_in) -> dict
 
     bench_divs = _dividend_cash(symbol, bench_trades, action_rows, bonus, today)
     div_total = sum(d["amount"] for d in bench_divs)
-    if div_total == 0:
+    if div_total == 0 and is_index(symbol):
         # An index carries no dividend of its own: XU100 is a price index, so
         # the portfolio's side of the comparison includes payouts and the
         # benchmark's does not. Saying so is the only honest fix available
@@ -342,14 +353,25 @@ def _benchmark(symbol, all_trades, series, start, today, notes, paid_in) -> dict
     bench_series: list[dict] = []
     if series:
         index = pd.DatetimeIndex([pd.Timestamp(r["date"]) for r in series])
-        price_line = closes.reindex(index).ffill()
+        # Filled from the closes themselves, so a first day without a bar takes
+        # the session before it. A day still empty is one before the symbol
+        # was listed: it has no value, and zero would draw a crash.
+        # Dogrudan kapanislardan dolduruluyor; bari olmayan ilk gun bir onceki
+        # seansi aliyor. Hala bos kalan gun, sembolun islem gormeye baslamasindan
+        # oncesi: degeri yok, sifir yazmak cokus cizerdi.
+        price_line = closes.reindex(index, method="ffill")
         held = _share_series(bench_trades, index)
         div_cum = pd.Series(0.0, index=index)
         for d in bench_divs:
             day = pd.Timestamp(d["date"]).normalize()
             div_cum.loc[div_cum.index >= day] += d["amount"]
         for day in index:
-            day_value = float(price_line.loc[day] * held.loc[day]) if not pd.isna(price_line.loc[day]) else 0.0
+            if pd.isna(price_line.loc[day]):
+                bench_series.append(
+                    {"date": day.strftime("%Y-%m-%d"), "value": None, "dividends": 0.0, "total": None}
+                )
+                continue
+            day_value = float(price_line.loc[day] * held.loc[day])
             day_divs = float(div_cum.loc[day])
             bench_series.append(
                 {
@@ -483,7 +505,15 @@ def marks(symbol: str) -> dict:
     }
 
 
-def overview(benchmark: str | None = None) -> dict:
+def overview(benchmark: str | None = None, compare: list[str] | None = None) -> dict:
+    """The whole portfolio screen in one answer.
+
+    `compare` holds extra symbols for the chart, each put through the same
+    "same money, same days" calculation as the benchmark.
+
+    Portfoy ekraninin tamami tek cevapta. `compare` grafik icin ek semboller;
+    her biri olcutle ayni "ayni para, ayni gunler" hesabindan geciyor.
+    """
     all_trades = store.trades()
     if not all_trades:
         return {
@@ -491,6 +521,7 @@ def overview(benchmark: str | None = None) -> dict:
             "totals": _empty_totals(),
             "series": [],
             "benchmark": None,
+            "compare": [],
             "dividends": [],
             "notes": [],
         }
@@ -568,6 +599,11 @@ def overview(benchmark: str | None = None) -> dict:
         if benchmark
         else None
     )
+    compared = [
+        _benchmark(symbol, all_trades, series, start, today, notes, totals["paid_in"])
+        for symbol in compare or []
+        if symbol != (benchmark or "").upper()
+    ]
 
     rows_out.sort(key=lambda r: (r["value"] is None, -(r["value"] or 0)))
     return {
@@ -575,6 +611,7 @@ def overview(benchmark: str | None = None) -> dict:
         "totals": totals,
         "series": series,
         "benchmark": bench,
+        "compare": [c for c in compared if c is not None],
         "dividends": sorted(dividends_all, key=lambda d: d["date"]),
         "notes": notes,
     }
