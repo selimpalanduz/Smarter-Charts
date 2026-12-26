@@ -19,7 +19,7 @@ function StatusLine({ formation }) {
   );
 }
 
-function FormationsWidget({ state, selected, onSearch, onSelect, onClose }) {
+function FormationsWidget({ state, watch, selected, onSearch, onSelect, onClose }) {
   const t = useT();
   const { loading, error, data, months } = state ?? {};
   const errorText = error && (t.patternErrors[error.code]?.(error.limit) ?? error.message);
@@ -34,6 +34,8 @@ function FormationsWidget({ state, selected, onSearch, onSelect, onClose }) {
           </button>
         )}
       </div>
+
+      {watch}
 
       <div className="stc-seg" role="group" aria-label={t.fmPeriod} style={{ alignSelf: 'flex-start' }}>
         {FORMATION_PERIODS.map((m) => (

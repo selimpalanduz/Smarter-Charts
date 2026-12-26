@@ -11,11 +11,11 @@ Entry is the close of the bar where both the shape and its break were known.
 Symbols, not events, are the sample. The shapes' thresholds were fixed before
 any result was read.
 
-Result, 26.12.2026, 178 symbols, about five years: nothing. 4212 shapes in real
-prices against 4531 in the shuffled bars. Breaks run +0.60% over the symbol's
+Result, 26.12.2026, 178 symbols, about five years: nothing. 4208 shapes in real
+prices against 4524 in the shuffled bars. Breaks run +0.60% over the symbol's
 usual 5 days, but an ordinary 20-day break runs further: against those the
-shapes come to -0.60% at 5 days, -2.05% at 20 and +0.04% at 60. The inverse
-head and shoulders stands out at 20 days (+4.5%, p=0.054), which some lines
+shapes come to -0.60% at 5 days, -2.07% at 20 and 0.00% at 60. The inverse
+head and shoulders stands out at 20 days (+4.4%, p=0.071), which some lines
 out of forty are expected to do. The screen says the shapes are not a forecast.
 
 formations.py'deki formasyonlar sonrası hakkında bir şey söylüyor mu?
@@ -25,11 +25,11 @@ rastgele sıraya dizilmiş halinden daha mı sık; (2) kırılımdan sonra fiyat
 şeklin yönüne, aynı sembolün sıradan bir barından sonrakinden daha mı çok
 gidiyor. Örneklem olay değil sembol.
 
-Sonuç, 26.12.2026, 178 sembol, yaklaşık beş yıl: yok. Gerçek fiyatta 4212,
-karıştırılmış barlarda 4531 şekil. Kırılım sembolün olağan 5 gününün %0,60
+Sonuç, 26.12.2026, 178 sembol, yaklaşık beş yıl: yok. Gerçek fiyatta 4208,
+karıştırılmış barlarda 4524 şekil. Kırılım sembolün olağan 5 gününün %0,60
 üstünde, ama sıradan 20 günlük kırılım daha da ileri gidiyor: ona göre fark 5
-günde -%0,60, 20 günde -%2,05, 60 günde +%0,04. Ters omuz baş omuz 20 günde
-sivriliyor (+%4,5, p=0,054); kırka yakın satırdan birkaçının bunu yapması zaten
+günde -%0,60, 20 günde -%2,07, 60 günde %0,00. Ters omuz baş omuz 20 günde
+sivriliyor (+%4,4, p=0,071); kırka yakın satırdan birkaçının bunu yapması zaten
 bekleniyor. Ekranda şekillerin tahmin olmadığı yazıyor.
 """
 

@@ -24,6 +24,7 @@ import { fetchMarks } from './portfolioApi.js';
 import TradeTicket from './TradeTicket.jsx';
 import VolumeScanWidget from './VolumeScanWidget.jsx';
 import FormationScoresWidget from './FormationScoresWidget.jsx';
+import FormationWatch from './FormationWatch.jsx';
 import FormationsWidget from './FormationsWidget.jsx';
 import PatternSearchWidget from './PatternSearchWidget.jsx';
 import PriceTouchWidget from './PriceTouchWidget.jsx';
@@ -2588,9 +2589,9 @@ function App() {
     const top = formation.kind === 'head_shoulders';
     const labels =
       top || formation.kind === 'inverse_head_shoulders'
-        ? [strNow.fmShoulder, strNow.fmHead, strNow.fmShoulder].map((text, i) => ({ point: formation.path[i * 2], text, above: top }))
+        ? [strNow.fmShoulder, strNow.fmHead, strNow.fmShoulder].map((text, i) => ({ point: formation.path[i * 2], text, above: top })).filter(({ point }) => point)
         : [];
-    const primitive = new FormationPrimitive(formation.lines, formation.path, labels);
+    const primitive = new FormationPrimitive(formation.lines, formation.path, labels, formation.zone);
     seriesMapRef.current.candle?.attachPrimitive(primitive);
     formationPrimitiveRef.current = primitive;
 
@@ -2605,7 +2606,7 @@ function App() {
     primitive.requestRedraw();
   }
 
-  function handleToggleScoredFormation(formation) {
+  function handleToggleFormation(formation) {
     if (selectedFormation === formation) {
       clearFormationShape();
       setSelectedFormation(null);
@@ -3190,6 +3191,7 @@ function App() {
     ? []
     : availablePresets.filter((preset) => preset.groups.every((id) => visibility[id]));
   const canExtend = selectedDrawing && typeof selectedDrawing.getExtend === 'function';
+  const lastRow = chartRows[chartRows.length - 1];
   const activeSidebarTab = SIDEBAR_TABS.find((tab) => tab.id === sidebarTab) ?? SIDEBAR_TABS[0];
   const visibleGroups = TOGGLE_GROUPS.filter((g) => visibility[g.id]);
   const visibleCount = visibleGroups.length;
@@ -5216,13 +5218,21 @@ function App() {
             <div className="stc-tabpanel" role="tabpanel" hidden={sidebarTab !== 'scan'}>
               <FormationsWidget
                 state={formations}
+                watch={
+                  <FormationWatch
+                    symbol={symbol}
+                    version={lastRow ? `${lastRow.Date}:${lastRow.Close}` : null}
+                    selected={selectedFormation}
+                    onSelect={handleToggleFormation}
+                  />
+                }
                 selected={selectedFormation}
                 onSearch={handleSearchPeriod}
                 onSelect={handleSelectFormation}
                 onClose={handleCloseFormations}
               />
               <div className="stc-panel-rule" />
-              <FormationScoresWidget symbol={symbol} selected={selectedFormation} onSelect={handleToggleScoredFormation} />
+              <FormationScoresWidget symbol={symbol} selected={selectedFormation} onSelect={handleToggleFormation} />
               <div className="stc-panel-rule" />
               <VolumeScanWidget onSelectSymbol={handleSelectScanSymbol} />
               <div className="stc-panel-rule" />

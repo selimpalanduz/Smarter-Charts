@@ -834,10 +834,14 @@ Object.assign(RectanglePrimitive.prototype, twoPointDrag);
 
 // A found formation: its boundary lines, the path through its swings, and
 // names over the points that have one. Nothing here can be grabbed or saved.
+// A zone is where a missing swing would have to land, drawn dashed after the
+// last bar.
 // Bulunan formasyon: sınır çizgileri, dönüşlerinden geçen yol ve adı olan
-// noktaların üstünde adları. Tutulamıyor, saklanmıyor.
+// noktaların üstünde adları. Tutulamıyor, saklanmıyor. Bölge, eksik dönüşün
+// düşmesi gereken yer; son bardan sonra kesikli çiziliyor.
 export class FormationPrimitive {
-  constructor(lines, path, labels = []) {
+  constructor(lines, path, labels = [], zone = null) {
+    this._zone = zone;
     this._lines = lines;
     this._path = path;
     this._labels = labels;
@@ -885,6 +889,18 @@ export class FormationPrimitive {
     ctx.stroke();
   }
 
+  _drawZone(ctx) {
+    if (!this._zone) return;
+    const from = this._xy({ time: this._zone.time, price: this._zone.high });
+    const bottom = this._series.priceToCoordinate(this._zone.low);
+    if (!from || bottom === null) return;
+    const spacing = this._chart.timeScale().options().barSpacing;
+    const width = Math.max(28, Math.min(this._zone.bars, 30) * spacing);
+    ctx.fillStyle = colors().accentSoft;
+    ctx.fillRect(from.x + spacing, from.y, width, bottom - from.y);
+    ctx.strokeRect(from.x + spacing, from.y, width, bottom - from.y);
+  }
+
   _draw(ctx) {
     if (!this._chart || !this._series) return;
     ctx.save();
@@ -894,6 +910,7 @@ export class FormationPrimitive {
     ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 4]);
     this._stroke(ctx, this._path);
+    this._drawZone(ctx);
     ctx.font = "600 12px 'Archivo', sans-serif";
     ctx.textAlign = 'center';
     ctx.fillStyle = colors().accent;

@@ -76,7 +76,7 @@ def _atr(high: np.ndarray, low: np.ndarray, close: np.ndarray) -> np.ndarray:
     return pd.Series(true_range).rolling(ATR_PERIOD, min_periods=1).mean().to_numpy()
 
 
-def _zigzag(high: np.ndarray, low: np.ndarray, atr: np.ndarray, size: float) -> list[tuple[int, float, int, int]]:
+def zigzag(high: np.ndarray, low: np.ndarray, atr: np.ndarray, size: float) -> list[tuple[int, float, int, int]]:
     """
     Alternating swings as (bar, price, +1 high / -1 low, bar that confirmed it).
 
@@ -101,16 +101,16 @@ def _zigzag(high: np.ndarray, low: np.ndarray, atr: np.ndarray, size: float) -> 
     return swings
 
 
-def _line(x1: float, y1: float, x2: float, y2: float) -> tuple[float, float]:
+def line_through(x1: float, y1: float, x2: float, y2: float) -> tuple[float, float]:
     slope = (y2 - y1) / (x2 - x1)
     return slope, y1 - slope * x1
 
 
-def _at(line: tuple[float, float], x):
+def at(line: tuple[float, float], x):
     return line[0] * x + line[1]
 
 
-class _Bars:
+class Bars:
     def __init__(self, df: pd.DataFrame):
         self.high = df["High"].to_numpy(dtype=float)
         self.low = df["Low"].to_numpy(dtype=float)
@@ -119,7 +119,7 @@ class _Bars:
         self.last = len(df) - 1
 
 
-def _neckline_break(bars: _Bars, neck, side: int, begin: int, confirmed: int, limit: int, ceiling: float):
+def _neckline_break(bars: Bars, neck, side: int, begin: int, confirmed: int, limit: int, ceiling: float):
     """
     How a reversal shape ended: (status, bar). `side` is +1 for a top. None when
     price went past the ceiling first or time ran out: without the neckline
@@ -130,14 +130,14 @@ def _neckline_break(bars: _Bars, neck, side: int, begin: int, confirmed: int, li
     öyle bir formasyon yok.
     """
     for i in range(begin, min(limit, bars.last) + 1):
-        if (_at(neck, i) - bars.close[i]) * side > BREAK_ATR * bars.atr[i]:
+        if (at(neck, i) - bars.close[i]) * side > BREAK_ATR * bars.atr[i]:
             return "broken", max(i, confirmed)
         if (bars.close[i] - ceiling) * side > 0:
             return None
     return ("forming", bars.last) if limit > bars.last else None
 
 
-def _head_shoulders(bars: _Bars, swings: list) -> list[dict]:
+def _head_shoulders(bars: Bars, swings: list) -> list[dict]:
     found = []
     for k in range(1, len(swings) - 4):
         before = swings[k - 1]
@@ -145,12 +145,16 @@ def _head_shoulders(bars: _Bars, swings: list) -> list[dict]:
         width = x5 - x1
         if not MIN_WIDTH <= width <= MAX_WIDTH:
             continue
-        neck = _line(x2, n1, x4, n2)
-        height = (head - _at(neck, x3)) * side
+        # The head is the extreme in price, not only over a sloping neckline.
+        # Baş fiyatta da en uçta; yalnız eğik boyun çizgisine göre değil.
+        if (head - left) * side <= 0 or (head - right) * side <= 0:
+            continue
+        neck = line_through(x2, n1, x4, n2)
+        height = (head - at(neck, x3)) * side
         if height < 3 * bars.atr[x3]:
             continue
-        left_h = (left - _at(neck, x1)) * side / height
-        right_h = (right - _at(neck, x5)) * side / height
+        left_h = (left - at(neck, x1)) * side / height
+        right_h = (right - at(neck, x5)) * side / height
         tilt = abs(n2 - n1) / height
         if not (0.3 <= left_h <= 0.85 and 0.3 <= right_h <= 0.85) or abs(left_h - right_h) > 0.3 or tilt > 0.4:
             continue
@@ -160,7 +164,7 @@ def _head_shoulders(bars: _Bars, swings: list) -> list[dict]:
         # trend to reverse.
         # Şekle giren hareket boyun çizgisinin ötesinden başlamalı; yoksa
         # dönecek bir trend yok.
-        if (_at(neck, x1) - before[1]) * side <= 0:
+        if (at(neck, x1) - before[1]) * side <= 0:
             continue
         end = _neckline_break(bars, neck, side, x5 + 1, confirmed, x5 + width, head)
         if end is None:
@@ -172,8 +176,9 @@ def _head_shoulders(bars: _Bars, swings: list) -> list[dict]:
                 "direction": "down" if side > 0 else "up",
                 "status": status,
                 "span": (x1, x5),
+                "swings": (x1, x2, x3, x4, x5),
                 "stop": stop,
-                "lines": [(x1, _at(neck, x1), stop, _at(neck, stop))],
+                "lines": [(x1, at(neck, x1), stop, at(neck, stop))],
                 "path": [(x1, left), (x2, n1), (x3, head), (x4, n2), (x5, right)],
                 "score": NAMED_FIRST + 2.0 - abs(left_h - right_h) - tilt,
             }
@@ -181,7 +186,7 @@ def _head_shoulders(bars: _Bars, swings: list) -> list[dict]:
     return found
 
 
-def _double(bars: _Bars, swings: list) -> list[dict]:
+def _double(bars: Bars, swings: list) -> list[dict]:
     found = []
     for k in range(1, len(swings) - 2):
         before = swings[k - 1]
@@ -205,6 +210,7 @@ def _double(bars: _Bars, swings: list) -> list[dict]:
                 "direction": "down" if side > 0 else "up",
                 "status": status,
                 "span": (x1, x3),
+                "swings": (x1, x2, x3),
                 "stop": stop,
                 "lines": [(x1, middle, stop, middle)],
                 "path": [(x1, first), (x2, middle), (x3, second)],
@@ -214,7 +220,7 @@ def _double(bars: _Bars, swings: list) -> list[dict]:
     return found
 
 
-def _classify(top_move: float, bottom_move: float, ratio: float) -> str | None:
+def classify(top_move: float, bottom_move: float, ratio: float) -> str | None:
     top_flat, bottom_flat = abs(top_move) < FLAT, abs(bottom_move) < FLAT
     if top_flat and bottom_flat:
         return "rectangle" if ratio >= 0.8 else None
@@ -233,7 +239,7 @@ def _classify(top_move: float, bottom_move: float, ratio: float) -> str | None:
     return None
 
 
-def _two_lines(bars: _Bars, swings: list) -> list[dict]:
+def _two_lines(bars: Bars, swings: list) -> list[dict]:
     """
     Triangles, wedges and rectangles: five or more swings held by two lines.
     Four would do for the lines, but any four swings fit two lines.
@@ -260,14 +266,14 @@ def _two_lines(bars: _Bars, swings: list) -> list[dict]:
             if worst > LINE_TOLERANCE_ATR:
                 continue
             top, bottom = sides
-            start_h, end_h = _at(top, x1) - _at(bottom, x1), _at(top, x2) - _at(bottom, x2)
+            start_h, end_h = at(top, x1) - at(bottom, x1), at(top, x2) - at(bottom, x2)
             if start_h < 3 * unit or end_h <= 0:
                 continue
-            kind = _classify(top[0] * width / start_h, bottom[0] * width / start_h, end_h / start_h)
+            kind = classify(top[0] * width / start_h, bottom[0] * width / start_h, end_h / start_h)
             if kind is None:
                 continue
             x = np.arange(x1, x2 + 1)
-            inside = (bars.close[x] <= _at(top, x) + 0.5 * unit) & (bars.close[x] >= _at(bottom, x) - 0.5 * unit)
+            inside = (bars.close[x] <= at(top, x) + 0.5 * unit) & (bars.close[x] >= at(bottom, x) - 0.5 * unit)
             if inside.mean() < 0.95:
                 continue
 
@@ -277,9 +283,9 @@ def _two_lines(bars: _Bars, swings: list) -> list[dict]:
             status, stop, direction = "forming", min(limit, bars.last), None
             for i in range(x2 + 1, min(limit, bars.last) + 1):
                 margin = BREAK_ATR * bars.atr[i]
-                if bars.close[i] > _at(top, i) + margin:
+                if bars.close[i] > at(top, i) + margin:
                     direction = "up"
-                elif bars.close[i] < _at(bottom, i) - margin:
+                elif bars.close[i] < at(bottom, i) - margin:
                     direction = "down"
                 if direction:
                     status, stop = "broken", max(i, group[-1][3])
@@ -293,8 +299,9 @@ def _two_lines(bars: _Bars, swings: list) -> list[dict]:
                     "direction": direction,
                     "status": status,
                     "span": (x1, x2),
+                    "swings": tuple(s[0] for s in group),
                     "stop": stop,
-                    "lines": [(x1, _at(line, x1), drawn, _at(line, drawn)) for line in sides],
+                    "lines": [(x1, at(line, x1), drawn, at(line, drawn)) for line in sides],
                     "path": [],
                     "score": 1.7 + 0.15 * (count - 5) - 0.3 * worst,
                 }
@@ -302,7 +309,7 @@ def _two_lines(bars: _Bars, swings: list) -> list[dict]:
     return found
 
 
-def _flags(bars: _Bars) -> list[dict]:
+def _flags(bars: Bars) -> list[dict]:
     """
     A sharp move (the pole), then a short tight rest that gives back less than
     half of it: parallel sides make a flag, closing sides a pennant.
@@ -335,7 +342,7 @@ def _flags(bars: _Bars) -> list[dict]:
                     shift = (outer * (values - (slope * x + base))).max() * 0.7
                     sides.append((float(slope), float(base + outer * shift)))
                 top, bottom = sides
-                h1, h2 = _at(top, x[0]) - _at(bottom, x[0]), _at(top, x[-1]) - _at(bottom, x[-1])
+                h1, h2 = at(top, x[0]) - at(bottom, x[0]), at(top, x[-1]) - at(bottom, x[-1])
                 if h1 <= 0 or h2 <= 0 or max(h1, h2) > 0.45 * pole:
                     continue
                 drift = (top[0] + bottom[0]) / 2 * n / pole
@@ -351,9 +358,9 @@ def _flags(bars: _Bars) -> list[dict]:
                 if x2 < bars.last:
                     stop = x2 + 1
                     margin = BREAK_ATR * bars.atr[stop]
-                    if bars.close[stop] * side < _at(bottom, stop) - margin:
+                    if bars.close[stop] * side < at(bottom, stop) - margin:
                         break
-                    if bars.close[stop] * side <= _at(top, stop) + margin:
+                    if bars.close[stop] * side <= at(top, stop) + margin:
                         continue
                     status = "broken"
                 found.append(
@@ -363,7 +370,7 @@ def _flags(bars: _Bars) -> list[dict]:
                         "status": status,
                         "span": (foot, x2),
                         "stop": stop,
-                        "lines": [(tip, _at(s, tip) * side, stop, _at(s, stop) * side) for s in sides],
+                        "lines": [(tip, at(s, tip) * side, stop, at(s, stop) * side) for s in sides],
                         "path": [(foot, trail[foot] * side), (tip, lead[tip] * side)],
                         "score": 1.0 + 0.02 * n,
                     }
@@ -379,10 +386,10 @@ def overlap(a: tuple[int, int], b: tuple[int, int]) -> float:
 
 def candidates(df: pd.DataFrame) -> list[dict]:
     """Every shape the rules accept, overlapping ones included. Kuralların kabul ettiği her şekil, çakışanlar dahil."""
-    bars = _Bars(df)
+    bars = Bars(df)
     found = _flags(bars)
     for size in ZIGZAG_ATR:
-        swings = _zigzag(bars.high, bars.low, bars.atr, size)
+        swings = zigzag(bars.high, bars.low, bars.atr, size)
         found += _head_shoulders(bars, swings) + _double(bars, swings) + _two_lines(bars, swings)
     return found
 
