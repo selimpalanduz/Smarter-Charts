@@ -23,6 +23,7 @@ import { fetchMarks } from './portfolioApi.js';
 import TradeTicket from './TradeTicket.jsx';
 import VolumeScanWidget from './VolumeScanWidget.jsx';
 import PatternSearchWidget from './PatternSearchWidget.jsx';
+import PriceTouchWidget from './PriceTouchWidget.jsx';
 import MoveReasonsWidget from './MoveReasonsWidget.jsx';
 import ReactionProfileWidget from './ReactionProfileWidget.jsx';
 import AnchorsWidget from './AnchorsWidget.jsx';
@@ -1459,6 +1460,13 @@ function App() {
   const [colorMenuOpen, setColorMenuOpen] = useState(false);
   const colorMenuRef = useRef(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [chartMenu, setChartMenu] = useState(null);
+  const chartMenuRef = useRef(null);
+  const [touchPrice, setTouchPrice] = useState(null);
+  // The bars on the chart as state: the touched-days list grows as older ones load.
+  // Grafikteki barlar, state olarak: değen günler listesi eskiler yüklendikçe uzuyor.
+  const [chartRows, setChartRows] = useState([]);
+  const focusedDayRef = useRef(null);
   const barMenuRef = useRef(null);
   const shortcutsRef = useRef(null);
   const [view, setView] = useState('chart');
@@ -1638,15 +1646,16 @@ function App() {
   // A pointer press outside an open popover closes it.
   // Açık bir açılır kutunun dışına basmak onu kapatıyor.
   useEffect(() => {
-    if (!barMenuOpen && !shortcutsOpen && !colorMenuOpen) return undefined;
+    if (!barMenuOpen && !shortcutsOpen && !colorMenuOpen && !chartMenu) return undefined;
     function handlePointerDown(e) {
       if (barMenuOpen && !barMenuRef.current?.contains(e.target)) setBarMenuOpen(false);
       if (shortcutsOpen && !shortcutsRef.current?.contains(e.target)) setShortcutsOpen(false);
       if (colorMenuOpen && !colorMenuRef.current?.contains(e.target)) setColorMenuOpen(false);
+      if (chartMenu && !chartMenuRef.current?.contains(e.target)) setChartMenu(null);
     }
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
-  }, [barMenuOpen, shortcutsOpen, colorMenuOpen]);
+  }, [barMenuOpen, shortcutsOpen, colorMenuOpen, chartMenu]);
 
   // Press to grab, release to drop. The press goes on the chart itself, the
   // release on the window: a drag that ends with the pointer off the chart
@@ -2138,6 +2147,81 @@ function App() {
     return x < 0 || y < 0 || x > rect.width || y > rect.height ? null : { x, y, rect };
   }
 
+  // Right click on the price pane. The price is read at the press, so the menu
+  // keeps it even if the chart scrolls or refreshes underneath.
+  // Fiyat panosunda sağ tık. Fiyat basış anında okunuyor; altta grafik kaysa
+  // ya da tazelense de menüdeki değer değişmiyor.
+  function handleChartContextMenu(e) {
+    const point = panePointOf(e);
+    const price = point ? seriesMapRef.current.candle?.coordinateToPrice(point.y) : null;
+    if (price == null) return;
+    e.preventDefault();
+    const box = chartContainerRef.current.getBoundingClientRect();
+    setChartMenu({
+      x: Math.max(0, Math.min(e.clientX - box.left, box.width - 240)),
+      y: Math.max(0, Math.min(e.clientY - box.top, box.height - 112)),
+      price: formatPrice(price),
+      failed: false,
+    });
+  }
+
+  async function handleCopyPrice() {
+    try {
+      await navigator.clipboard.writeText(chartMenu.price);
+      setChartMenu(null);
+    } catch {
+      setChartMenu((menu) => menu && { ...menu, failed: true });
+    }
+  }
+
+  function addHorizontalLine(price) {
+    const series = seriesMapRef.current.candle;
+    if (!series) return;
+    pushUndo(snapshotDrawings());
+    const primitive = new HorizontalLinePrimitive(price);
+    primitive.setColor(drawColorRef.current);
+    series.attachPrimitive(primitive);
+    primitive.requestRedraw();
+    drawingsRef.current.push(primitive);
+    persistDrawings();
+  }
+
+  function handleAddLineFromMenu() {
+    addHorizontalLine(Number(chartMenu.price));
+    setChartMenu(null);
+  }
+
+  function handleShowTouches() {
+    setTouchPrice(Number(chartMenu.price));
+    setChartMenu(null);
+    openSidebarTab('context');
+  }
+
+  function markFocusedDay() {
+    const day = focusedDayRef.current;
+    const candle = seriesMapRef.current.candle;
+    if (day && candle) chartRef.current?.setCrosshairPosition(day.price, day.date, candle);
+  }
+
+  // Scrolls only when the day is off screen, keeping the zoom, and marks it
+  // with the crosshair.
+  // Gün ekran dışındaysa yakınlığı bozmadan kaydırıyor, günü nişangâhla
+  // işaretliyor.
+  function handleSelectTouchDay(date, price) {
+    const rows = loadedDataRef.current;
+    const index = rows.findIndex((row) => dateOf(row) === date);
+    const timeScale = chartRef.current?.timeScale();
+    const range = timeScale?.getVisibleLogicalRange();
+    if (index < 0 || !range) return;
+    focusedDayRef.current = { date, price };
+    if (index < range.from || index > range.to) {
+      const span = range.to - range.from;
+      const from = Math.min(index - span / 2, rows.length - span);
+      timeScale.setVisibleLogicalRange({ from, to: from + span });
+    }
+    markFocusedDay();
+  }
+
   function handleDragMove(e) {
     const drag = dragRef.current;
     if (!drag) return;
@@ -2278,12 +2362,7 @@ function App() {
     }
 
     if (tool === 'horizontal') {
-      pushUndo(snapshotDrawings());
-      const primitive = new HorizontalLinePrimitive(price);
-      primitive.setColor(drawColorRef.current);
-      series.attachPrimitive(primitive);
-      drawingsRef.current.push(primitive);
-      persistDrawings();
+      addHorizontalLine(price);
       setActiveTool(null);
       return;
     }
@@ -2467,6 +2546,10 @@ function App() {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
 
       if (e.key === 'Escape') {
+        if (chartMenuRef.current) {
+          setChartMenu(null);
+          return;
+        }
         // While the ticket is open Esc is the ticket's, even from inside one of
         // its own inputs: closing it is what Esc is for there.
         // Fiş açıkken Esc fişin, kendi alanlarının içinden bile: oradaki Esc'in
@@ -2586,6 +2669,8 @@ function App() {
             to: previousRange.to + older.length,
           });
         }
+        setChartRows(loadedData);
+        markFocusedDay();
       } catch (err) {
         if (!cancelled) setError(err.message);
       } finally {
@@ -2656,6 +2741,7 @@ function App() {
 
         loadedData = data;
         loadedDataRef.current = loadedData;
+        setChartRows(loadedData);
         setQuote(buildQuote(data));
         setUpdatedAt(new Date());
         renderAllSeries(seriesMapRef.current, loadedData);
@@ -2724,6 +2810,7 @@ function App() {
               const firstNew = dateOf(rows[0]);
               loadedData = [...loadedData.filter((row) => dateOf(row) < firstNew), ...rows];
               loadedDataRef.current = loadedData;
+              setChartRows(loadedData);
               setQuote(buildQuote(loadedData));
               setUpdatedAt(new Date());
               showDailyChange(loadedData);
@@ -2842,6 +2929,10 @@ function App() {
       chartRef.current = null;
       seriesMapRef.current = {};
       loadedDataRef.current = [];
+      setChartRows([]);
+      setChartMenu(null);
+      setTouchPrice(null);
+      focusedDayRef.current = null;
       drawingsRef.current = [];
       srPrimitivesRef.current = [];
       anchorsRef.current = null;
@@ -3771,6 +3862,63 @@ function App() {
             border-radius: 4px;
             box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
           }
+          .stc-chart-menu {
+            right: auto;
+            width: 240px;
+            padding: 4px;
+            gap: 0;
+          }
+          .stc-menu-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 8px 10px;
+            background: transparent;
+            border: none;
+            border-radius: 3px;
+            font: inherit;
+            font-size: 12.5px;
+            color: var(--text-strong);
+            cursor: pointer;
+          }
+          .stc-menu-item:hover, .stc-menu-item:focus-visible {
+            background: var(--btn-border);
+          }
+          .stc-touch-list {
+            display: flex;
+            flex-direction: column;
+            max-height: 340px;
+            overflow-y: auto;
+          }
+          .stc-touch-row {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            flex-shrink: 0;
+            padding: 7px 8px;
+            background: transparent;
+            border: none;
+            border-top: 1px solid var(--panel-border);
+            font: inherit;
+            color: var(--text-strong);
+            text-align: left;
+            cursor: pointer;
+          }
+          .stc-touch-row:hover, .stc-touch-row:focus-visible, .stc-touch-row.is-active {
+            background: var(--btn-bg-hover);
+          }
+          .stc-touch-prices {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+          }
+          .stc-touch-prices > span {
+            display: flex;
+            justify-content: space-between;
+            gap: 14px;
+          }
           .stc-menu-row {
             display: flex;
             align-items: center;
@@ -4488,6 +4636,10 @@ function App() {
           <main style={{ flexGrow: 1, position: 'relative', minWidth: 0 }}>
             <div
               ref={chartContainerRef}
+              onContextMenu={handleChartContextMenu}
+              onPointerMove={() => {
+                focusedDayRef.current = null;
+              }}
               style={{ position: 'absolute', inset: 0, cursor: activeTool ? 'crosshair' : grabCursor ?? 'default' }}
             />
 
@@ -4661,6 +4813,27 @@ function App() {
               </div>
             )}
 
+            {chartMenu && (
+              <div
+                ref={chartMenuRef}
+                className="stc-menu stc-chart-menu"
+                role="menu"
+                style={{ left: chartMenu.x, top: chartMenu.y }}
+                onContextMenu={(e) => e.preventDefault()}
+              >
+                <button className="stc-menu-item" role="menuitem" onClick={handleCopyPrice}>
+                  <span>{chartMenu.failed ? str.copyFailed : str.copyPrice}</span>
+                  <span className="stc-mono">{chartMenu.price}</span>
+                </button>
+                <button className="stc-menu-item" role="menuitem" onClick={handleAddLineFromMenu}>
+                  <span>{str.addLineMenu}</span>
+                </button>
+                <button className="stc-menu-item" role="menuitem" onClick={handleShowTouches}>
+                  <span>{str.touchMenu}</span>
+                </button>
+              </div>
+            )}
+
             {tradeTicket && (
               <TradeTicket
                 symbol={symbol}
@@ -4827,6 +5000,17 @@ function App() {
             </div>
 
             <div className="stc-tabpanel" role="tabpanel" hidden={sidebarTab !== 'context'}>
+              {touchPrice != null && (
+                <>
+                  <PriceTouchWidget
+                    price={touchPrice}
+                    rows={chartRows}
+                    onSelectDay={handleSelectTouchDay}
+                    onClose={() => setTouchPrice(null)}
+                  />
+                  <div className="stc-panel-rule" />
+                </>
+              )}
               {/* On an index the first two read a company's record, which
                   there is none of; the sector map is the market itself and
                   stays. */}
