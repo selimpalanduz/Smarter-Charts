@@ -831,3 +831,76 @@ export class CostProfilePrimitive {
 Object.assign(TrendLinePrimitive.prototype, twoPointDrag);
 Object.assign(FibonacciPrimitive.prototype, twoPointDrag);
 Object.assign(RectanglePrimitive.prototype, twoPointDrag);
+
+// A found formation: its boundary lines, the path through its swings, and
+// names over the points that have one. Nothing here can be grabbed or saved.
+// Bulunan formasyon: sınır çizgileri, dönüşlerinden geçen yol ve adı olan
+// noktaların üstünde adları. Tutulamıyor, saklanmıyor.
+export class FormationPrimitive {
+  constructor(lines, path, labels = []) {
+    this._lines = lines;
+    this._path = path;
+    this._labels = labels;
+    this._paneViews = [new BasePaneView(this)];
+    this._chart = null;
+    this._series = null;
+    this._requestUpdate = null;
+  }
+
+  attached({ chart, series, requestUpdate }) {
+    this._chart = chart;
+    this._series = series;
+    this._requestUpdate = requestUpdate;
+  }
+
+  detached() {
+    this._chart = null;
+    this._series = null;
+    this._requestUpdate = null;
+  }
+
+  updateAllViews() {
+    this._paneViews.forEach((v) => v.update());
+  }
+
+  paneViews() {
+    return this._paneViews;
+  }
+
+  requestRedraw() {
+    this._requestUpdate?.();
+  }
+
+  _xy(point) {
+    const x = this._chart.timeScale().timeToCoordinate(point.time);
+    const y = this._series.priceToCoordinate(point.price);
+    return x === null || y === null ? null : { x, y };
+  }
+
+  _stroke(ctx, points) {
+    const coords = points.map((p) => this._xy(p));
+    if (coords.length < 2 || coords.includes(null)) return;
+    ctx.beginPath();
+    coords.forEach(({ x, y }, i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    ctx.stroke();
+  }
+
+  _draw(ctx) {
+    if (!this._chart || !this._series) return;
+    ctx.save();
+    ctx.strokeStyle = colors().accent;
+    ctx.lineWidth = 2;
+    this._lines.forEach((line) => this._stroke(ctx, line));
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([5, 4]);
+    this._stroke(ctx, this._path);
+    ctx.font = "600 12px 'Archivo', sans-serif";
+    ctx.textAlign = 'center';
+    ctx.fillStyle = colors().accent;
+    this._labels.forEach(({ point, text, above }) => {
+      const at = this._xy(point);
+      if (at) ctx.fillText(text, at.x, at.y + (above ? -8 : 18));
+    });
+    ctx.restore();
+  }
+}

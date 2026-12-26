@@ -15,6 +15,7 @@ import {
   CostProfilePrimitive,
   SRZonePrimitive,
   DailyChangePrimitive,
+  FormationPrimitive,
 } from './drawingTools.js';
 import SymbolPicker from './SymbolPicker.jsx';
 import FundamentalsView from './FundamentalsView.jsx';
@@ -22,6 +23,7 @@ import PortfolioView from './PortfolioView.jsx';
 import { fetchMarks } from './portfolioApi.js';
 import TradeTicket from './TradeTicket.jsx';
 import VolumeScanWidget from './VolumeScanWidget.jsx';
+import FormationsWidget from './FormationsWidget.jsx';
 import PatternSearchWidget from './PatternSearchWidget.jsx';
 import PriceTouchWidget from './PriceTouchWidget.jsx';
 import MoveReasonsWidget from './MoveReasonsWidget.jsx';
@@ -810,6 +812,24 @@ async function fetchPatterns(symbol, start, end) {
   return body;
 }
 
+function isoMonthsAgo(months) {
+  const date = new Date();
+  date.setMonth(date.getMonth() - months);
+  return date.toLocaleDateString('sv-SE');
+}
+
+async function fetchFormations(symbol, start, end) {
+  const res = await fetch(`${API_BASE}/api/formations/${symbol}?start=${start}&end=${end}`);
+  if (!res.ok) {
+    const detail = await res.json().then((body) => body?.detail).catch(() => null);
+    const err = new Error(typeof detail === 'string' ? detail : `HTTP ${res.status}`);
+    err.code = detail?.code;
+    err.limit = detail?.limit;
+    throw err;
+  }
+  return res.json();
+}
+
 async function fetchSrZones(symbol) {
   const url = `${API_BASE}/api/sr/${symbol}`;
   const res = await fetch(url);
@@ -1459,6 +1479,11 @@ function App() {
   const drawColorRef = useRef(null);
   const [colorMenuOpen, setColorMenuOpen] = useState(false);
   const colorMenuRef = useRef(null);
+  // null, 'choose' (the two ways to give a range) or 'dates' (the date form).
+  // null, 'choose' (aralık vermenin iki yolu) ya da 'dates' (tarih formu).
+  const [patternMenu, setPatternMenu] = useState(null);
+  const patternMenuRef = useRef(null);
+  const patternPopRef = useRef(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [chartMenu, setChartMenu] = useState(null);
   const chartMenuRef = useRef(null);
@@ -1541,6 +1566,11 @@ function App() {
   const patternHighlightRef = useRef(null);
   const [patternSearch, setPatternSearch] = useState(null);
   const patternRequestRef = useRef(0);
+  const [formations, setFormations] = useState(null);
+  const [selectedFormation, setSelectedFormation] = useState(null);
+  const formationPrimitiveRef = useRef(null);
+  const formationRequestRef = useRef(0);
+  const loadOlderRef = useRef(null);
 
   const [selectedDrawing, setSelectedDrawing] = useState(null);
   const selectedDrawingRef = useRef(null);
@@ -1646,16 +1676,17 @@ function App() {
   // A pointer press outside an open popover closes it.
   // Açık bir açılır kutunun dışına basmak onu kapatıyor.
   useEffect(() => {
-    if (!barMenuOpen && !shortcutsOpen && !colorMenuOpen && !chartMenu) return undefined;
+    if (!barMenuOpen && !shortcutsOpen && !colorMenuOpen && !chartMenu && !patternMenu) return undefined;
     function handlePointerDown(e) {
       if (barMenuOpen && !barMenuRef.current?.contains(e.target)) setBarMenuOpen(false);
       if (shortcutsOpen && !shortcutsRef.current?.contains(e.target)) setShortcutsOpen(false);
       if (colorMenuOpen && !colorMenuRef.current?.contains(e.target)) setColorMenuOpen(false);
+      if (patternMenu && !patternMenuRef.current?.contains(e.target)) setPatternMenu(null);
       if (chartMenu && !chartMenuRef.current?.contains(e.target)) setChartMenu(null);
     }
     document.addEventListener('pointerdown', handlePointerDown);
     return () => document.removeEventListener('pointerdown', handlePointerDown);
-  }, [barMenuOpen, shortcutsOpen, colorMenuOpen, chartMenu]);
+  }, [barMenuOpen, shortcutsOpen, colorMenuOpen, chartMenu, patternMenu]);
 
   // Press to grab, release to drop. The press goes on the chart itself, the
   // release on the window: a drag that ends with the pointer off the chart
@@ -2469,6 +2500,7 @@ function App() {
       patternHighlightRef.current = highlight;
     }
 
+    searchFormations(start, end);
     const requestId = ++patternRequestRef.current;
     setPatternSearch({ loading: true, error: null, data: null });
     openSidebarTab('scan');
@@ -2480,6 +2512,101 @@ function App() {
         setPatternSearch({ loading: false, error: { code: err.code, limit: err.limit, message: err.message }, data: null });
       }
     }
+  }
+
+  // With the area tool armed the button puts it down; otherwise it asks how the
+  // range will be given.
+  // Alan aracı eldeyken düğme onu bırakıyor; değilse aralığın nasıl
+  // verileceğini soruyor.
+  function handlePatternTool() {
+    if (activeToolRef.current) handleSelectTool(null);
+    if (activeToolRef.current !== 'pattern') setPatternMenu((menu) => (menu ? null : 'choose'));
+  }
+
+  function handlePickArea() {
+    setPatternMenu(null);
+    handleSelectTool('pattern');
+  }
+
+  function handleSearchDates(e) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const [start, end] = [form.get('start'), form.get('end')].sort();
+    setPatternMenu(null);
+    openSidebarTab('scan');
+    searchFormations(start, end);
+  }
+
+  function clearFormationShape() {
+    if (formationPrimitiveRef.current) {
+      seriesMapRef.current.candle?.detachPrimitive(formationPrimitiveRef.current);
+      formationPrimitiveRef.current = null;
+    }
+  }
+
+  async function searchFormations(start, end, months = null) {
+    const requestId = ++formationRequestRef.current;
+    clearFormationShape();
+    setSelectedFormation(null);
+    setFormations({ loading: true, error: null, data: null, months });
+    try {
+      const data = await fetchFormations(symbol, start, end);
+      if (requestId !== formationRequestRef.current) return;
+      setFormations({ loading: false, error: null, data, months });
+      if (data.formations.length > 0) handleSelectFormation(data.formations[0]);
+    } catch (err) {
+      if (requestId === formationRequestRef.current) {
+        setFormations({ loading: false, error: { code: err.code, limit: err.limit, message: err.message }, data: null, months });
+      }
+    }
+  }
+
+  function handleSearchPeriod(months) {
+    searchFormations(isoMonthsAgo(months), isoMonthsAgo(0), months);
+  }
+
+  // The chart holds the newest months only; an older shape needs its bars first.
+  // Grafikte yalnız son aylar yüklü; eski bir şekil önce barlarını istiyor.
+  async function loadBarsBackTo(date, stillWanted) {
+    for (let tries = 0; tries < 12; tries += 1) {
+      const rows = loadedDataRef.current;
+      if (!stillWanted() || rows.length === 0) return false;
+      if (dateOf(rows[0]) <= date) return true;
+      await loadOlderRef.current?.();
+      if (loadedDataRef.current.length === rows.length) await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+    return stillWanted();
+  }
+
+  async function handleSelectFormation(formation) {
+    clearFormationShape();
+    setSelectedFormation(formation);
+    const strNow = STRINGS[langRef.current];
+    const top = formation.kind === 'head_shoulders';
+    const labels =
+      top || formation.kind === 'inverse_head_shoulders'
+        ? [strNow.fmShoulder, strNow.fmHead, strNow.fmShoulder].map((text, i) => ({ point: formation.path[i * 2], text, above: top }))
+        : [];
+    const primitive = new FormationPrimitive(formation.lines, formation.path, labels);
+    seriesMapRef.current.candle?.attachPrimitive(primitive);
+    formationPrimitiveRef.current = primitive;
+
+    const ready = await loadBarsBackTo(formation.start, () => formationPrimitiveRef.current === primitive);
+    if (!ready) return;
+    const rows = loadedDataRef.current;
+    const from = rows.findIndex((row) => dateOf(row) >= formation.start);
+    const stop = rows.findIndex((row) => dateOf(row) >= formation.stop);
+    const to = stop < 0 ? rows.length - 1 : stop;
+    const pad = Math.max(15, (to - from) * 0.4);
+    chartRef.current?.timeScale().setVisibleLogicalRange({ from: from - pad, to: to + pad });
+    primitive.requestRedraw();
+  }
+
+  function handleCloseFormations() {
+    formationRequestRef.current += 1;
+    clearFormationShape();
+    setSelectedFormation(null);
+    setFormations(null);
   }
 
   function handleClosePatternSearch() {
@@ -2550,6 +2677,10 @@ function App() {
           setChartMenu(null);
           return;
         }
+        if (patternPopRef.current) {
+          setPatternMenu(null);
+          return;
+        }
         // While the ticket is open Esc is the ticket's, even from inside one of
         // its own inputs: closing it is what Esc is for there.
         // Fiş açıkken Esc fişin, kendi alanlarının içinden bile: oradaki Esc'in
@@ -2596,7 +2727,8 @@ function App() {
       const tool = toolByKey[e.key.toLowerCase()];
       if (tool) {
         e.preventDefault();
-        handleSelectTool(tool);
+        if (tool === 'pattern') handlePatternTool();
+        else handleSelectTool(tool);
       }
     }
     window.addEventListener('keydown', handleKeyDown);
@@ -2677,6 +2809,8 @@ function App() {
         isLoadingMore = false;
       }
     }
+
+    loadOlderRef.current = loadMoreHistory;
 
     async function init() {
       try {
@@ -2956,6 +3090,11 @@ function App() {
       setPosition(null);
       setTradeTip(null);
       setTradeTicket(null);
+      loadOlderRef.current = null;
+      formationPrimitiveRef.current = null;
+      formationRequestRef.current += 1;
+      setFormations(null);
+      setSelectedFormation(null);
       patternHighlightRef.current = null;
       patternRequestRef.current += 1;
       setPatternSearch(null);
@@ -3868,6 +4007,31 @@ function App() {
             padding: 4px;
             gap: 0;
           }
+          .stc-pattern-menu {
+            top: 0;
+            left: calc(100% + 8px);
+            right: auto;
+            padding: 4px;
+            gap: 0;
+          }
+          .stc-pattern-dates {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding: 8px;
+            font-size: 12.5px;
+          }
+          .stc-pattern-dates label {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            color: var(--text-dim);
+          }
+          .stc-pattern-dates input {
+            width: 150px;
+            color-scheme: ${darkMode ? 'dark' : 'light'};
+          }
           .stc-menu-item {
             display: flex;
             align-items: center;
@@ -4550,6 +4714,46 @@ function App() {
             </RailButton>
             {railTools.map((tool) => {
               const ToolIcon = TOOL_ICONS[tool.id];
+              if (tool.id === 'pattern') {
+                return (
+                  <div key={tool.id} className="stc-rail-color" ref={patternMenuRef}>
+                    <RailButton
+                      label={str.drawingTools.pattern}
+                      shortcut={tool.key}
+                      active={activeTool === 'pattern' || patternMenu !== null}
+                      onClick={handlePatternTool}
+                    >
+                      <ToolIcon />
+                    </RailButton>
+                    {patternMenu && (
+                      <div ref={patternPopRef} className="stc-menu stc-pattern-menu">
+                        {patternMenu === 'choose' ? (
+                          <>
+                            <button className="stc-menu-item" onClick={() => setPatternMenu('dates')}>
+                              {str.fmByDates}
+                            </button>
+                            <button className="stc-menu-item" onClick={handlePickArea}>
+                              {str.fmByArea}
+                            </button>
+                          </>
+                        ) : (
+                          <form className="stc-pattern-dates" onSubmit={handleSearchDates}>
+                            <label>
+                              <span>{str.fmFrom}</span>
+                              <input className="stc-input" type="date" name="start" required max={isoMonthsAgo(0)} defaultValue={isoMonthsAgo(12)} />
+                            </label>
+                            <label>
+                              <span>{str.fmTo}</span>
+                              <input className="stc-input" type="date" name="end" required max={isoMonthsAgo(0)} defaultValue={isoMonthsAgo(0)} />
+                            </label>
+                            <button className="stc-btn" type="submit">{str.fmSearch}</button>
+                          </form>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
               return (
                 <RailButton
                   key={tool.id}
@@ -4984,6 +5188,14 @@ function App() {
             </div>
 
             <div className="stc-tabpanel" role="tabpanel" hidden={sidebarTab !== 'scan'}>
+              <FormationsWidget
+                state={formations}
+                selected={selectedFormation}
+                onSearch={handleSearchPeriod}
+                onSelect={handleSelectFormation}
+                onClose={handleCloseFormations}
+              />
+              <div className="stc-panel-rule" />
               <VolumeScanWidget onSelectSymbol={handleSelectScanSymbol} />
               <div className="stc-panel-rule" />
               <PatternSearchWidget state={patternSearch} onClose={handleClosePatternSearch} />
