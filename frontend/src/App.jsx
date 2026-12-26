@@ -23,6 +23,7 @@ import PortfolioView from './PortfolioView.jsx';
 import { fetchMarks } from './portfolioApi.js';
 import TradeTicket from './TradeTicket.jsx';
 import VolumeScanWidget from './VolumeScanWidget.jsx';
+import FormationScoresWidget from './FormationScoresWidget.jsx';
 import FormationsWidget from './FormationsWidget.jsx';
 import PatternSearchWidget from './PatternSearchWidget.jsx';
 import PriceTouchWidget from './PriceTouchWidget.jsx';
@@ -2568,11 +2569,13 @@ function App() {
   // The chart holds the newest months only; an older shape needs its bars first.
   // Grafikte yalnız son aylar yüklü; eski bir şekil önce barlarını istiyor.
   async function loadBarsBackTo(date, stillWanted) {
+    const target = new Date(date);
+    target.setMonth(target.getMonth() - 3);
     for (let tries = 0; tries < 12; tries += 1) {
       const rows = loadedDataRef.current;
       if (!stillWanted() || rows.length === 0) return false;
       if (dateOf(rows[0]) <= date) return true;
-      await loadOlderRef.current?.();
+      await loadOlderRef.current?.(target);
       if (loadedDataRef.current.length === rows.length) await new Promise((resolve) => setTimeout(resolve, 400));
     }
     return stillWanted();
@@ -2600,6 +2603,15 @@ function App() {
     const pad = Math.max(15, (to - from) * 0.4);
     chartRef.current?.timeScale().setVisibleLogicalRange({ from: from - pad, to: to + pad });
     primitive.requestRedraw();
+  }
+
+  function handleToggleScoredFormation(formation) {
+    if (selectedFormation === formation) {
+      clearFormationShape();
+      setSelectedFormation(null);
+    } else {
+      handleSelectFormation(formation);
+    }
   }
 
   function handleCloseFormations() {
@@ -2755,7 +2767,11 @@ function App() {
     let historyRetries = 0;
     let historyRetryId = null;
 
-    async function loadMoreHistory() {
+    // `target` asks for everything back to that date in one request, for a jump
+    // that a chunk at a time would take decades of requests to reach.
+    // `target` o tarihe kadar her şeyi tek istekte alıyor; parça parça gitmenin
+    // onlarca istek süreceği bir sıçrama için.
+    async function loadMoreHistory(target = null) {
       if (isLoadingMore || noMoreData || loadedData.length === 0) return;
       isLoadingMore = true;
 
@@ -2764,6 +2780,7 @@ function App() {
       newEnd.setDate(newEnd.getDate() - 1);
       const newStart = new Date(newEnd);
       newStart.setMonth(newStart.getMonth() - CHUNK_MONTHS);
+      if (target && target < newStart) newStart.setTime(target.getTime());
 
       try {
         const { rows: older, historyPending } = await fetchRange(symbol, newStart, newEnd);
@@ -4073,6 +4090,15 @@ function App() {
           .stc-touch-row:hover, .stc-touch-row:focus-visible, .stc-touch-row.is-active {
             background: var(--btn-bg-hover);
           }
+          .stc-score-kind {
+            padding: 0;
+            background: none;
+            border: none;
+            font: inherit;
+            color: var(--text-strong);
+            text-align: left;
+            cursor: pointer;
+          }
           .stc-touch-prices {
             display: flex;
             flex-direction: column;
@@ -5195,6 +5221,8 @@ function App() {
                 onSelect={handleSelectFormation}
                 onClose={handleCloseFormations}
               />
+              <div className="stc-panel-rule" />
+              <FormationScoresWidget symbol={symbol} selected={selectedFormation} onSelect={handleToggleScoredFormation} />
               <div className="stc-panel-rule" />
               <VolumeScanWidget onSelectSymbol={handleSelectScanSymbol} />
               <div className="stc-panel-rule" />

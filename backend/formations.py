@@ -52,6 +52,24 @@ POLE_ATR = 6.0
 REST_MIN, REST_MAX = 5, 20
 
 
+KINDS = (
+    "head_shoulders",
+    "inverse_head_shoulders",
+    "double_top",
+    "double_bottom",
+    "ascending_triangle",
+    "descending_triangle",
+    "symmetrical_triangle",
+    "rising_wedge",
+    "falling_wedge",
+    "rectangle",
+    "bull_flag",
+    "bear_flag",
+    "bull_pennant",
+    "bear_pennant",
+)
+
+
 def _atr(high: np.ndarray, low: np.ndarray, close: np.ndarray) -> np.ndarray:
     prev = np.concatenate([close[:1], close[:-1]])
     true_range = np.maximum(high - low, np.maximum(np.abs(high - prev), np.abs(low - prev)))
@@ -387,6 +405,46 @@ def detect(df: pd.DataFrame, first: int = 0, last: int | None = None) -> list[di
     return sorted(kept, key=lambda f: f["span"][1], reverse=True)
 
 
+def as_seen(df: pd.DataFrame) -> list[dict]:
+    """
+    Broken shapes in the order they became known; a later one overlapping an
+    earlier one is dropped. detect() keeps the best shape instead, and "best"
+    is judged with bars that came after the break.
+
+    Kırılmış şekiller, bilinir oldukları sırayla; öncekiyle çakışan sonraki
+    atılıyor. detect() ise en iyi şekli tutuyor ve "en iyi"ye kırılımdan sonraki
+    barlarla karar veriyor.
+    """
+    kept = []
+    for f in sorted((f for f in candidates(df) if f["status"] == "broken"), key=lambda f: (f["stop"], -f["score"])):
+        if all(overlap(f["span"], k["span"]) <= MAX_OVERLAP for k in kept):
+            kept.append(f)
+    return kept
+
+
+def describe(f: dict, dates: np.ndarray) -> dict:
+    """A shape as the chart draws it: dates and prices instead of bar numbers."""
+
+    # Significant digits, not decimals: adjusted prices of the 1990s are far
+    # below a hundredth of a lira.
+    # Ondalık değil anlamlı basamak: 1990'ların düzeltilmiş fiyatları kuruşun
+    # çok altında.
+    def point(x: int, price: float) -> dict:
+        return {"time": str(dates[x]), "price": float(f"{price:.6g}")}
+
+    return {
+        "kind": f["kind"],
+        "direction": f["direction"],
+        "status": f["status"],
+        "start": str(dates[f["span"][0]]),
+        "end": str(dates[f["span"][1]]),
+        "stop": str(dates[f["stop"]]),
+        "bars": f["span"][1] - f["span"][0] + 1,
+        "lines": [[point(x1, y1), point(x2, y2)] for x1, y1, x2, y2 in f["lines"]],
+        "path": [point(x, y) for x, y in f["path"]],
+    }
+
+
 def find_formations(symbol: str, start: str, end: str) -> dict:
     symbol = symbol.upper()
     price_cache.ensure_cached(symbol)
@@ -404,26 +462,10 @@ def find_formations(symbol: str, start: str, end: str) -> dict:
     offset = max(0, first - CONTEXT_BARS)
     df, dates = df.iloc[offset:], dates[offset:]
 
-    def point(x: int, price: float) -> dict:
-        return {"time": str(dates[x]), "price": round(float(price), 4)}
-
     return {
         "symbol": symbol,
         "start": str(dates[first - offset]),
         "end": str(dates[last - offset]),
         "bars": last - first + 1,
-        "formations": [
-            {
-                "kind": f["kind"],
-                "direction": f["direction"],
-                "status": f["status"],
-                "start": str(dates[f["span"][0]]),
-                "end": str(dates[f["span"][1]]),
-                "stop": str(dates[f["stop"]]),
-                "bars": f["span"][1] - f["span"][0] + 1,
-                "lines": [[point(x1, y1), point(x2, y2)] for x1, y1, x2, y2 in f["lines"]],
-                "path": [point(x, y) for x, y in f["path"]],
-            }
-            for f in detect(df, first - offset, last - offset)
-        ],
+        "formations": [describe(f, dates) for f in detect(df, first - offset, last - offset)],
     }

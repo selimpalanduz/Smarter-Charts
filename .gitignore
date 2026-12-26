@@ -17,3 +17,4 @@ backend/data/notes.db*
 backend/data/squeeze_scan.json
 backend/data/drawdown_scan.json
 backend/data/opportunity_scan.json
+backend/data/formation_scores.json

@@ -43,11 +43,11 @@ import numpy as np
 import pandas as pd
 
 import price_cache
-from formations import MAX_OVERLAP, candidates, detect, overlap
+from formation_scores import HORIZONS, ordinary_breaks
+from formations import as_seen, detect
 from shelf_test import SEED, boot_ci, wilcoxon
 
 YEARS_BARS = 1250            # about five years
-HORIZONS = (5, 20, 60)
 MIN_EVENTS = 3
 
 
@@ -61,23 +61,6 @@ def shuffled(df: pd.DataFrame, rng) -> pd.DataFrame:
     return pd.DataFrame({k: np.exp(base + s) for k, s in zip(("Open", "High", "Low", "Close"), steps)})
 
 
-def as_seen(df: pd.DataFrame) -> list[dict]:
-    """
-    Broken shapes in the order they became known; a later one overlapping an
-    earlier one is dropped. detect() keeps the best shape instead, and "best"
-    is judged with bars that came after the break.
-
-    Kırılmış şekiller, bilinir oldukları sırayla; öncekiyle çakışan sonraki
-    atılıyor. detect() ise en iyi şekli tutuyor ve "en iyi"ye kırılımdan sonraki
-    barlarla karar veriyor.
-    """
-    kept = []
-    for f in sorted((f for f in candidates(df) if f["status"] == "broken"), key=lambda f: (f["stop"], -f["score"])):
-        if all(overlap(f["span"], k["span"]) <= MAX_OVERLAP for k in kept):
-            kept.append(f)
-    return kept
-
-
 def follow(df: pd.DataFrame) -> list[tuple]:
     """
     (kind, horizon, move, move over ordinary breaks) per break and horizon,
@@ -89,11 +72,7 @@ def follow(df: pd.DataFrame) -> list[tuple]:
     """
     close = np.log(df["Close"].to_numpy(float))
     events = as_seen(df)
-    near = np.zeros(len(close), dtype=bool)
-    for f in events:
-        near[max(0, f["stop"] - 5) : f["stop"] + 6] = True
-    prior = pd.Series(close).shift(1).rolling(20)
-    plain = {"up": (close > prior.max().to_numpy()) & ~near, "down": (close < prior.min().to_numpy()) & ~near}
+    plain = ordinary_breaks(close, events)
     rows = []
     for h in HORIZONS:
         ahead = np.full(len(close), np.nan)

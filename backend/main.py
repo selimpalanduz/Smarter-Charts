@@ -9,6 +9,7 @@ from cost_profile import cost_profile
 from earnings import get_earnings
 from pattern_search import find_similar
 from formations import find_formations
+from formation_scores import get_scores
 from moves import get_moves
 from kap import get_text
 from anchors import get_anchors
@@ -241,6 +242,18 @@ def get_formations(symbol: str, start: str, end: str):
     symbol = check_symbol(symbol)
     try:
         return find_formations(symbol, start, end)
+    except ValueError as e:
+        code, *rest = e.args
+        raise HTTPException(status_code=400, detail={"code": code, "limit": rest[0] if rest else None})
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/api/formation-scores/{symbol}")
+def get_formation_scores(symbol: str, measure: bool = False):
+    symbol = check_symbol(symbol)
+    try:
+        return get_scores(symbol, measure)
     except ValueError as e:
         code, *rest = e.args
         raise HTTPException(status_code=400, detail={"code": code, "limit": rest[0] if rest else None})
