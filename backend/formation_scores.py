@@ -35,7 +35,7 @@ from formations import KINDS, as_seen, describe
 RESULT_PATH = Path(__file__).parent / "data" / "formation_scores.json"
 # Raised when the rules change, so results saved under the old ones are dropped.
 # Kurallar değişince artırılıyor; eskileriyle saklanan sonuçlar düşüyor.
-VERSION = 2
+VERSION = 4
 HORIZONS = (5, 20, 60)
 BREAK_WINDOW = 20
 NEAR_BARS = 5

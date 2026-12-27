@@ -11,12 +11,12 @@ Entry is the close of the bar where both the shape and its break were known.
 Symbols, not events, are the sample. The shapes' thresholds were fixed before
 any result was read.
 
-Result, 26.12.2026, 178 symbols, about five years: nothing. 4208 shapes in real
-prices against 4524 in the shuffled bars. Breaks run +0.60% over the symbol's
-usual 5 days, but an ordinary 20-day break runs further: against those the
-shapes come to -0.60% at 5 days, -2.07% at 20 and 0.00% at 60. The inverse
-head and shoulders stands out at 20 days (+4.4%, p=0.071), which some lines
-out of forty are expected to do. The screen says the shapes are not a forecast.
+Result, 27.12.2026, 179 symbols, about five years: no edge overall. 4227 shapes
+in real prices against 4553 in the shuffled bars. Breaks run +0.62% over the
+symbol's usual 5 days, but an ordinary 20-day break runs further: against those
+the shapes come to -0.63% at 5 days, -2.48% at 20 and -0.44% at 60. The bear
+flag stands out at 5 days (+2.3%, p=0.0005) and is gone by 20 (-0.5%). The
+screen says the shapes are not a forecast.
 
 formations.py'deki formasyonlar sonrası hakkında bir şey söylüyor mu?
 
@@ -25,12 +25,12 @@ rastgele sıraya dizilmiş halinden daha mı sık; (2) kırılımdan sonra fiyat
 şeklin yönüne, aynı sembolün sıradan bir barından sonrakinden daha mı çok
 gidiyor. Örneklem olay değil sembol.
 
-Sonuç, 26.12.2026, 178 sembol, yaklaşık beş yıl: yok. Gerçek fiyatta 4208,
-karıştırılmış barlarda 4524 şekil. Kırılım sembolün olağan 5 gününün %0,60
-üstünde, ama sıradan 20 günlük kırılım daha da ileri gidiyor: ona göre fark 5
-günde -%0,60, 20 günde -%2,07, 60 günde %0,00. Ters omuz baş omuz 20 günde
-sivriliyor (+%4,4, p=0,071); kırka yakın satırdan birkaçının bunu yapması zaten
-bekleniyor. Ekranda şekillerin tahmin olmadığı yazıyor.
+Sonuç, 27.12.2026, 179 sembol, yaklaşık beş yıl: toplamda avantaj yok. Gerçek
+fiyatta 4227, karıştırılmış barlarda 4553 şekil. Kırılım sembolün olağan 5
+gününün %0,62 üstünde, ama sıradan 20 günlük kırılım daha da ileri gidiyor: ona
+göre fark 5 günde -%0,63, 20 günde -%2,48, 60 günde -%0,44. Ayı bayrağı 5 günde
+sivriliyor (+%2,3, p=0,0005), 20 günde kayboluyor (-%0,5). Ekranda şekillerin
+tahmin olmadığı yazıyor.
 """
 
 import collections

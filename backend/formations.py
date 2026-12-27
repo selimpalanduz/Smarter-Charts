@@ -29,7 +29,7 @@ ATR_PERIOD = 20
 MIN_BARS = 20
 # Bars read before the period, so ATR and the trend into a shape are known.
 # Dönemden önce okunan barlar; ATR ve şekle giren trend bilinsin diye.
-CONTEXT_BARS = 150
+CONTEXT_BARS = 250
 ZIGZAG_ATR = (1.5, 2.5, 4.0)
 MIN_WIDTH, MAX_WIDTH = 15, 200
 # Two shapes sharing more than this much of their span are one shape.
@@ -46,6 +46,21 @@ BREAK_ATR = 0.25
 # Omuz baş omuz ve ikililer iki çizgili şekillerin önünde. Dönüşlerin çoğu bir
 # takoza ya da üçgene oturuyor; yoksa altındaki seyrek şekli gizlerdi.
 NAMED_FIRST = 2.0
+
+# Shares of the head's height. The shoulders are compared in price as well as
+# against the neckline: over a sloping neckline, shoulders far apart in price
+# still look alike.
+# Baş yüksekliğinin payları. Omuzlar boyun çizgisine göre olduğu kadar fiyatta
+# da karşılaştırılıyor: eğik çizgide fiyatı çok farklı omuzlar da benzer görünüyor.
+# A head and shoulders reverses a trend and takes months, so it has its own
+# lengths and is read from larger swings: two months to a year.
+# Omuz baş omuz bir trendi döndürür ve aylar sürer; bu yüzden süresi ayrı ve
+# daha büyük dönüşlerden okunuyor: iki aydan bir yıla.
+SHOULDERS = ("head_shoulders", "inverse_head_shoulders")
+SHOULDERS_ZIGZAG_ATR = (2.5, 4.0, 5.0, 6.0, 8.0)
+SHOULDERS_MIN_WIDTH, SHOULDERS_MAX_WIDTH = 40, 250
+MAX_SHOULDER_GAP = 0.25
+MAX_NECK_TILT = 0.2
 
 POLE_BARS = 15
 POLE_ATR = 6.0
@@ -143,7 +158,7 @@ def _head_shoulders(bars: Bars, swings: list) -> list[dict]:
         before = swings[k - 1]
         (x1, left, side, _), (x2, n1, *_), (x3, head, *_), (x4, n2, *_), (x5, right, _, confirmed) = swings[k : k + 5]
         width = x5 - x1
-        if not MIN_WIDTH <= width <= MAX_WIDTH:
+        if not SHOULDERS_MIN_WIDTH <= width <= SHOULDERS_MAX_WIDTH:
             continue
         # The head is the extreme in price, not only over a sloping neckline.
         # Baş fiyatta da en uçta; yalnız eğik boyun çizgisine göre değil.
@@ -156,7 +171,9 @@ def _head_shoulders(bars: Bars, swings: list) -> list[dict]:
         left_h = (left - at(neck, x1)) * side / height
         right_h = (right - at(neck, x5)) * side / height
         tilt = abs(n2 - n1) / height
-        if not (0.3 <= left_h <= 0.85 and 0.3 <= right_h <= 0.85) or abs(left_h - right_h) > 0.3 or tilt > 0.4:
+        if not (0.3 <= left_h <= 0.85 and 0.3 <= right_h <= 0.85) or abs(left_h - right_h) > 0.3:
+            continue
+        if tilt > MAX_NECK_TILT or abs(left - right) > MAX_SHOULDER_GAP * height:
             continue
         if not 0.4 <= (x5 - x3) / (x3 - x1) <= 2.5:
             continue
@@ -384,13 +401,30 @@ def overlap(a: tuple[int, int], b: tuple[int, int]) -> float:
     return max(0, shared) / min(a[1] - a[0], b[1] - b[0])
 
 
+def same_shape(a: dict, b: dict) -> bool:
+    """
+    Whether two finds are one shape. A small triangle inside a head and
+    shoulders of several months is not, so those two are held to the longer span.
+
+    İki bulgu tek şekil mi. Aylarca süren omuz baş omuzun içindeki küçük üçgen
+    ayrı bir şekil; o ikisinde ölçü uzun olanın süresi.
+    """
+    share = overlap(a["span"], b["span"])
+    if (a["kind"] in SHOULDERS) != (b["kind"] in SHOULDERS):
+        short, long = sorted(f["span"][1] - f["span"][0] for f in (a, b))
+        share *= short / long
+    return share > MAX_OVERLAP
+
+
 def candidates(df: pd.DataFrame) -> list[dict]:
     """Every shape the rules accept, overlapping ones included. Kuralların kabul ettiği her şekil, çakışanlar dahil."""
     bars = Bars(df)
     found = _flags(bars)
     for size in ZIGZAG_ATR:
         swings = zigzag(bars.high, bars.low, bars.atr, size)
-        found += _head_shoulders(bars, swings) + _double(bars, swings) + _two_lines(bars, swings)
+        found += _double(bars, swings) + _two_lines(bars, swings)
+    for size in SHOULDERS_ZIGZAG_ATR:
+        found += _head_shoulders(bars, zigzag(bars.high, bars.low, bars.atr, size))
     return found
 
 
@@ -407,7 +441,7 @@ def detect(df: pd.DataFrame, first: int = 0, last: int | None = None) -> list[di
     for f in sorted(candidates(df), key=lambda f: f["score"], reverse=True):
         if f["span"][0] < first or f["span"][1] > last:
             continue
-        if all(overlap(f["span"], k["span"]) <= MAX_OVERLAP for k in kept):
+        if not any(same_shape(f, k) for k in kept):
             kept.append(f)
     return sorted(kept, key=lambda f: f["span"][1], reverse=True)
 
@@ -424,7 +458,7 @@ def as_seen(df: pd.DataFrame) -> list[dict]:
     """
     kept = []
     for f in sorted((f for f in candidates(df) if f["status"] == "broken"), key=lambda f: (f["stop"], -f["score"])):
-        if all(overlap(f["span"], k["span"]) <= MAX_OVERLAP for k in kept):
+        if not any(same_shape(f, k) for k in kept):
             kept.append(f)
     return kept
 

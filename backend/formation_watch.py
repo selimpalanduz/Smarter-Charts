@@ -4,8 +4,8 @@ What is taking shape on a symbol right now.
 Forming: every swing is in place and only the break is missing. Possible: one
 swing is missing. Half a shape is easy to find, so each possible one carries
 how often the same half, on the same symbol, went on to complete and break.
-Measured on 46 symbols, 26.12.2026: triangles and wedges 39-53%, head and
-shoulders 22-29%. Half a double top or bottom made it 5-9% of the time, so
+Measured on 46 symbols, 27.12.2026: triangles and wedges 43-54%, head and
+shoulders 18-21%. Half a double top or bottom made it 5-9% of the time, so
 those are not offered.
 
 Bir hissede şu anda ne şekilleniyor.
@@ -13,7 +13,7 @@ Bir hissede şu anda ne şekilleniyor.
 Oluşuyor: bütün dönüşler yerinde, yalnız kırılım eksik. Oluşabilir: bir dönüş
 eksik. Yarım şekil bulmak kolay; bu yüzden her olası şekil, aynı hissede aynı
 yarımın ne sıklıkta tamamlanıp kırıldığını taşıyor. 46 sembolde ölçüldü,
-26.12.2026: üçgen ve takoz %39-53, omuz baş omuz %22-29. Yarım ikili tepe ya da
+27.12.2026: üçgen ve takoz %43-54, omuz baş omuz %18-21. Yarım ikili tepe ya da
 dip %5-9 tamamlandı; o yüzden gösterilmiyor.
 """
 
@@ -25,10 +25,14 @@ import pandas as pd
 import price_cache
 from formations import (
     BREAK_ATR,
-    MAX_OVERLAP,
+    MAX_NECK_TILT,
+    MAX_SHOULDER_GAP,
     MAX_WIDTH,
     MIN_BARS,
     MIN_WIDTH,
+    SHOULDERS_MAX_WIDTH,
+    SHOULDERS_MIN_WIDTH,
+    SHOULDERS_ZIGZAG_ATR,
     ZIGZAG_ATR,
     Bars,
     at,
@@ -36,7 +40,7 @@ from formations import (
     classify,
     describe,
     line_through,
-    overlap,
+    same_shape,
     zigzag,
 )
 
@@ -47,18 +51,28 @@ def _half_head_shoulders(bars: Bars, before, group) -> dict | None:
         return None
     neck = line_through(x2, n1, x4, n2)
     height = (head - at(neck, x3)) * side
-    if height < 3 * bars.atr[x3] or abs(n2 - n1) / height > 0.4:
+    if height < 3 * bars.atr[x3] or abs(n2 - n1) / height > MAX_NECK_TILT:
         return None
     left_h = (left - at(neck, x1)) * side / height
     if not 0.3 <= left_h <= 0.85 or (at(neck, x1) - before[1]) * side <= 0:
         return None
+    deadline = int(min(x3 + 2.5 * (x3 - x1), x1 + SHOULDERS_MAX_WIDTH))
+    if deadline < x1 + SHOULDERS_MIN_WIDTH:
+        return None
     low, high = max(0.3, left_h - 0.3), min(0.85, left_h + 0.3)
+    gap = MAX_SHOULDER_GAP * height
+
+    def zone(x):
+        near = max((at(neck, x) + side * low * height) * side, left * side - gap)
+        far = min((at(neck, x) + side * high * height) * side, left * side + gap)
+        return near * side, far * side
+
     return {
         "kind": "head_shoulders" if side > 0 else "inverse_head_shoulders",
         "side": side,
-        "deadline": int(min(x3 + 2.5 * (x3 - x1), x1 + MAX_WIDTH)),
+        "deadline": deadline,
         "floor": neck,
-        "zone": lambda x: (at(neck, x) + side * low * height, at(neck, x) + side * high * height),
+        "zone": zone,
         "cap": head,
         "lines": [(x1, neck)],
     }
@@ -110,9 +124,11 @@ def _live(bars: Bars, half: dict, since: int, i: int) -> bool:
     if i > half["deadline"]:
         return False
     side = half["side"]
-    _, far = half["zone"](i)
+    near, far = half["zone"](i)
     if half["cap"] is not None and (far - half["cap"]) * side > 0:
         far = half["cap"]
+    if (far - near) * side <= 0:
+        return False
     lead = bars.high[since + 1 : i + 1].max() if side > 0 else bars.low[since + 1 : i + 1].min()
     return (lead - far) * side <= 0 and (bars.close[i] - at(half["floor"], i)) * side > 0
 
@@ -124,37 +140,35 @@ def halves(bars: Bars) -> tuple[list[dict], list[dict]]:
     (Son barda yaşayan yarımlar, bir zamanlar yaşamış ve artık yaşamayanlar.)
     """
     now, past = {}, {}
-    for size in ZIGZAG_ATR:
+    runs = [(size, _half_two_lines, MAX_WIDTH) for size in ZIGZAG_ATR]
+    runs += [(size, _half_head_shoulders, SHOULDERS_MAX_WIDTH) for size in SHOULDERS_ZIGZAG_ATR]
+    for size, build, longest in runs:
         swings = zigzag(bars.high, bars.low, bars.atr, size)
         for k in range(1, len(swings) - HALF_SWINGS + 1):
             group = swings[k : k + HALF_SWINGS]
-            if group[-1][0] - group[0][0] > MAX_WIDTH:
+            if group[-1][0] - group[0][0] > longest:
                 continue
             after = k + HALF_SWINGS
             following = swings[after][3] if after < len(swings) else None
             since, seen = group[-1][0], group[-1][3]
-            for build in (_half_head_shoulders, _half_two_lines):
-                half = build(bars, swings[k - 1], group)
-                if half is None:
-                    continue
-                half["swings"] = tuple(s[0] for s in group)
-                half["prices"] = tuple(s[1] for s in group)
-                key = (half["kind"], half["swings"])
-                if following is None and _live(bars, half, since, bars.last):
-                    now[key] = half
-                    continue
-                stop = min(following or bars.last + 1, half["deadline"] + 1)
-                if any(_live(bars, half, since, i) for i in range(seen, min(stop, bars.last + 1))):
-                    past[key] = half
+            half = build(bars, swings[k - 1], group)
+            if half is None:
+                continue
+            half["swings"] = tuple(s[0] for s in group)
+            half["prices"] = tuple(s[1] for s in group)
+            half["span"] = (group[0][0], group[-1][0])
+            key = (half["kind"], half["swings"])
+            if following is None and _live(bars, half, since, bars.last):
+                now[key] = half
+                continue
+            stop = min(following or bars.last + 1, half["deadline"] + 1)
+            if any(_live(bars, half, since, i) for i in range(seen, min(stop, bars.last + 1))):
+                past[key] = half
     return list(now.values()), [half for key, half in past.items() if key not in now]
 
 
 def _keys(found: list[dict], status: str) -> set:
     return {(f["kind"], f["swings"][:HALF_SWINGS]) for f in found if f["status"] == status and "swings" in f}
-
-
-def _apart(span: tuple[int, int], others: list[tuple[int, int]]) -> bool:
-    return all(overlap(span, other) <= MAX_OVERLAP for other in others)
 
 
 def _levels(f: dict, margin: float) -> dict:
@@ -175,10 +189,10 @@ def watch(df: pd.DataFrame) -> dict:
     dates = df.index.strftime("%Y-%m-%d").to_numpy()
     found = candidates(df)
 
-    forming, spans = [], []
+    forming, taken = [], []
     for f in sorted((f for f in found if f["status"] == "forming"), key=lambda f: f["score"], reverse=True):
-        if _apart(f["span"], spans):
-            spans.append(f["span"])
+        if not any(same_shape(f, other) for other in taken):
+            taken.append(f)
             levels = _levels(f, BREAK_ATR * float(bars.atr[last]))
             forming.append({**describe(f, dates), "levels": {k: float(f"{v:.6g}") for k, v in levels.items()}})
 
@@ -198,16 +212,15 @@ def watch(df: pd.DataFrame) -> dict:
 
     possible = []
     for half in sorted(now, key=rate, reverse=True):
-        span = (half["swings"][0], half["swings"][-1])
-        if not _apart(span, spans):
+        if any(same_shape(half, other) for other in taken):
             continue
-        spans.append(span)
+        taken.append(half)
         completed, total = record.get(half["kind"], (0, 0))
         shape = {
             "kind": half["kind"],
             "direction": None,
             "status": "possible",
-            "span": span,
+            "span": half["span"],
             "stop": last,
             "lines": [(x, at(line, x), last, at(line, last)) for x, line in half["lines"]],
             "path": list(zip(half["swings"], half["prices"])) if len(half["lines"]) == 1 else [],
