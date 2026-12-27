@@ -7,6 +7,8 @@ last three days' range against the range distribution of the twenty days before
 them. The classic one is the usual TTM squeeze: the Bollinger band sitting
 inside the Keltner channel.
 
+A third mode, "both", lists the stocks that pass each of the two on their own.
+
 Both are gated the same way -- ADX below 20 so no trend is running, RSI between
 40 and 60 so momentum is neutral, and at least three squeeze days inside the
 last thirty so a single quiet day does not count.
@@ -21,6 +23,8 @@ Volatilite sıkışması taraması: trend yokken günlük aralığı daralmış 
 aralığını, onlardan önceki yirmi günün aralık dağılımına göre ölçüyor. Klasik
 olan her zamanki TTM sıkışması: Bollinger bandının Keltner kanalının içine
 girmesi.
+
+Üçüncü mod "both", iki tanımdan da ayrı ayrı geçen hisseleri listeliyor.
 
 İkisinin kapıları aynı -- ADX 20'nin altında olsun ki trend yürümesin, RSI
 40-60 arasında olsun ki momentum nötr kalsın, ve son otuz günde en az üç
@@ -79,7 +83,8 @@ DEFAULT_PERCENTILE = 0.25
 RECENT_DAYS = 30
 MIN_SQUEEZE_DAYS = 3
 
-MODES = ("percentile", "classic")
+METHODS = ("percentile", "classic")
+MODES = (*METHODS, "both")
 
 _lock = threading.Lock()
 _state = {"running": False, "done": 0, "total": 0, "failed": 0, "error": None}
@@ -145,6 +150,8 @@ def _compressed(df: pd.DataFrame, mode: str, percentile: float) -> pd.Series:
 
     Yalnız sıkışma testi, bar başına bir boolean; kapılar uygulanmadan.
     """
+    if mode == "both":
+        return _compressed(df, "percentile", percentile) & _compressed(df, "classic", percentile)
     if mode == "classic":
         return (df["BB_Upper"] < df["KC_Upper"]) & (df["BB_Lower"] > df["KC_Lower"])
 
@@ -183,11 +190,18 @@ def _analyze(symbol: str, mode: str, percentile: float) -> dict | None:
     if df.empty or len(df) < RANGE_WINDOW + BASELINE_WINDOW:
         return None
 
-    squeeze = _gates(df) & _compressed(df, mode, percentile)
-    cutoff = pd.Timestamp(datetime.now().date()) - pd.Timedelta(days=RECENT_DAYS)
-    days = int(squeeze.loc[df.index >= cutoff].sum())
-    if days < MIN_SQUEEZE_DAYS:
-        return None
+    gates = _gates(df)
+    squeeze = gates & _compressed(df, mode, percentile)
+    recent = df.index >= pd.Timestamp(datetime.now().date()) - pd.Timedelta(days=RECENT_DAYS)
+    days = int(squeeze.loc[recent].sum())
+
+    # In "both" each method needs its own minimum, not the same days; `days`
+    # then counts the ones they share and can be lower than the minimum.
+    # "both" modunda her yöntem alt sınırı kendi başına geçmeli, aynı günlerde
+    # değil; `days` o zaman ortak günleri sayar ve sınırın altında kalabilir.
+    for method in METHODS if mode == "both" else (mode,):
+        if int((gates & _compressed(df, method, percentile)).loc[recent].sum()) < MIN_SQUEEZE_DAYS:
+            return None
 
     adx = float(df["ADX"].iloc[-1])
     rsi = float(df["RSI"].iloc[-1])

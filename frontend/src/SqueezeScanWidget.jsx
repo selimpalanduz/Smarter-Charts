@@ -4,7 +4,7 @@ import CsvButton from './exportTable.jsx';
 import { useT } from './i18n.js';
 
 const POLL_MS = 2000;
-const MODES = ['percentile', 'classic'];
+const MODES = ['percentile', 'classic', 'both'];
 
 // Below this the range has compressed enough to be worth marking.
 // Bunun altında aralık, işaretlemeye değecek kadar daralmış.
@@ -136,7 +136,7 @@ function SqueezeScanWidget({ onSelectSymbol }) {
                     <tr className="stc-mono" style={headRow}>
                       <th style={firstCell}>{t.colSymbol}</th>
                       <th style={cell} title={t.colTightTitle}>{t.colTight}</th>
-                      <th style={cell} title={t.colSqueezeDaysTitle}>{t.colSqueezeDays}</th>
+                      <th style={cell} title={scan.mode === 'both' ? t.colSqueezeDaysBothTitle : t.colSqueezeDaysTitle}>{t.colSqueezeDays}</th>
                       <th style={cell} title={t.colAdxTitle}>ADX</th>
                       <th style={cell} title={t.colRsiTitle}>RSI</th>
                     </tr>
