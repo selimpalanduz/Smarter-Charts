@@ -5,7 +5,7 @@ Forming: every swing is in place and only the break is missing. Possible: one
 swing is missing. Half a shape is easy to find, so each possible one carries
 how often the same half, on the same symbol, went on to complete and break.
 Measured on 46 symbols, 27.12.2026: triangles and wedges 43-54%, head and
-shoulders 18-21%. Half a double top or bottom made it 5-9% of the time, so
+shoulders 17-21%. Half a double top or bottom made it 5-9% of the time, so
 those are not offered.
 
 Bir hissede şu anda ne şekilleniyor.
@@ -13,7 +13,7 @@ Bir hissede şu anda ne şekilleniyor.
 Oluşuyor: bütün dönüşler yerinde, yalnız kırılım eksik. Oluşabilir: bir dönüş
 eksik. Yarım şekil bulmak kolay; bu yüzden her olası şekil, aynı hissede aynı
 yarımın ne sıklıkta tamamlanıp kırıldığını taşıyor. 46 sembolde ölçüldü,
-27.12.2026: üçgen ve takoz %43-54, omuz baş omuz %18-21. Yarım ikili tepe ya da
+27.12.2026: üçgen ve takoz %43-54, omuz baş omuz %17-21. Yarım ikili tepe ya da
 dip %5-9 tamamlandı; o yüzden gösterilmiyor.
 """
 

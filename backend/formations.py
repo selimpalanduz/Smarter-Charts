@@ -61,6 +61,9 @@ SHOULDERS_ZIGZAG_ATR = (2.5, 4.0, 5.0, 6.0, 8.0)
 SHOULDERS_MIN_WIDTH, SHOULDERS_MAX_WIDTH = 40, 250
 MAX_SHOULDER_GAP = 0.25
 MAX_NECK_TILT = 0.2
+# A close this far past the right shoulder, before the break, ends the shape.
+# Kırılımdan önce sağ omuzu bu kadar aşan bir kapanış şekli bitiriyor.
+MAX_SHOULDER_BREACH = 0.1
 
 POLE_BARS = 15
 POLE_ATR = 6.0
@@ -183,7 +186,8 @@ def _head_shoulders(bars: Bars, swings: list) -> list[dict]:
         # dönecek bir trend yok.
         if (at(neck, x1) - before[1]) * side <= 0:
             continue
-        end = _neckline_break(bars, neck, side, x5 + 1, confirmed, x5 + width, head)
+        ceiling = min(right * side + MAX_SHOULDER_BREACH * height, head * side) * side
+        end = _neckline_break(bars, neck, side, x5 + 1, confirmed, x5 + width, ceiling)
         if end is None:
             continue
         status, stop = end
