@@ -24,6 +24,7 @@ import PortfolioView from './PortfolioView.jsx';
 import { fetchMarks } from './portfolioApi.js';
 import TradeTicket from './TradeTicket.jsx';
 import VolumeScanWidget from './VolumeScanWidget.jsx';
+import FormationScanWidget from './FormationScanWidget.jsx';
 import FormationScoresWidget from './FormationScoresWidget.jsx';
 import FormationWatch from './FormationWatch.jsx';
 import FormationsWidget from './FormationsWidget.jsx';
@@ -1573,6 +1574,7 @@ function App() {
   const [selectedFormation, setSelectedFormation] = useState(null);
   const formationPrimitiveRef = useRef(null);
   const formationRequestRef = useRef(0);
+  const pendingFormationRef = useRef(null);
   const loadOlderRef = useRef(null);
   const historyStartRef = useRef(null);
 
@@ -2616,6 +2618,28 @@ function App() {
       handleSelectFormation(formation);
     }
   }
+
+  // A shape from the scan belongs to a symbol that may not be on screen yet; it
+  // is drawn once that symbol's bars arrive.
+  // Taramadaki şeklin hissesi henüz ekranda olmayabilir; şekil o hissenin
+  // barları gelince çiziliyor.
+  function handleSelectScanFormation(sym, formation) {
+    if (sym === symbol && loadedDataRef.current.length > 0) {
+      pendingFormationRef.current = null;
+      handleToggleFormation(formation);
+      return;
+    }
+    pendingFormationRef.current = { symbol: sym, formation };
+    setSymbol(sym);
+  }
+
+  useEffect(() => {
+    const pending = pendingFormationRef.current;
+    if (!pending || chartRows.length === 0) return;
+    pendingFormationRef.current = null;
+    if (pending.symbol === symbol) handleSelectFormation(pending.formation);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chartRows]);
 
   function handleCloseFormations() {
     formationRequestRef.current += 1;
@@ -5250,6 +5274,8 @@ function App() {
                 onSelect={handleSelectFormation}
                 onClose={handleCloseFormations}
               />
+              <div className="stc-panel-rule" />
+              <FormationScanWidget selected={selectedFormation} onSelect={handleSelectScanFormation} />
               <div className="stc-panel-rule" />
               <FormationScoresWidget symbol={symbol} selected={selectedFormation} onSelect={handleToggleFormation} />
               <div className="stc-panel-rule" />

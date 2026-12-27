@@ -25,6 +25,7 @@ from notes.router import router as notes_router
 import anchor_scanner
 import cache_warmer
 import drawdown
+import formation_scan
 import opportunity
 import squeeze
 
@@ -93,6 +94,14 @@ def get_squeeze_scan(start: bool = False, mode: str = "percentile", percentile: 
         return squeeze.get_scan(start=start, mode=mode, percentile=percentile)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/api/scan/formations")
+def get_formation_scan(start: bool = False):
+    try:
+        return formation_scan.get_scan(start=start)
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e))
 
