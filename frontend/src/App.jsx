@@ -39,6 +39,7 @@ import DrawdownScanWidget from './DrawdownScanWidget.jsx';
 import OpportunityScanWidget from './OpportunityScanWidget.jsx';
 import SectorHeatWidget from './SectorHeatWidget.jsx';
 import NotesPanel from './NotesPanel.jsx';
+import { findCandles } from './candles.js';
 import { API_BASE } from './config.js';
 import { STRINGS, LangContext, useT } from './i18n.js';
 import { useSymbolKind, useSymbolName } from './symbolList.js';
@@ -319,6 +320,7 @@ const OVERLAY_GROUPS = [
   { id: 'srZones', keys: [] },
   { id: 'autoFib', keys: [] },
   { id: 'costProfile', keys: [] },
+  { id: 'candles', keys: [] },
   { id: 'earnings', keys: [] },
   { id: 'moves', keys: [] },
   { id: 'anchors', keys: [] },
@@ -502,7 +504,7 @@ function visibilityFor(kind, vis) {
   return next;
 }
 
-const OTHER_TOOL_IDS = ['srZones', 'autoFib', 'costProfile', 'earnings', 'moves', 'anchors', 'trades'];
+const OTHER_TOOL_IDS = ['srZones', 'autoFib', 'costProfile', 'candles', 'earnings', 'moves', 'anchors', 'trades'];
 const PANEL_SECTIONS = [
   { titleKey: 'sectionIndicators', groups: TOGGLE_GROUPS.filter((g) => !OTHER_TOOL_IDS.includes(g.id)) },
   { titleKey: 'sectionOther', groups: TOGGLE_GROUPS.filter((g) => OTHER_TOOL_IDS.includes(g.id)) },
@@ -930,7 +932,7 @@ async function fetchMoves(symbol) {
 
 // Earnings and sharp-move markers share one plugin so they stack instead of overlapping.
 // Bilanço ve sert hareket işaretleri üst üste binmesin diye tek eklentiyi paylaşır.
-function applyMarkers(markersPlugin, { earningsData, earningsVisible, movesData, movesVisible, marksData, marksVisible, rows, crossVisible, str }) {
+function applyMarkers(markersPlugin, { earningsData, earningsVisible, movesData, movesVisible, marksData, marksVisible, rows, crossVisible, candles, str }) {
   if (!markersPlugin) return;
   const markers = [];
   if (crossVisible) {
@@ -944,6 +946,16 @@ function applyMarkers(markersPlugin, { earningsData, earningsVisible, movesData,
       });
     });
   }
+  candles.forEach(({ index, kind, side }) => {
+    markers.push({
+      time: dateOf(rows[index]),
+      position: side > 0 ? 'belowBar' : 'aboveBar',
+      shape: 'circle',
+      size: 0.5,
+      color: side > 0 ? colors().up : side < 0 ? colors().down : colors().chartText,
+      text: str.candleKinds[kind].mark,
+    });
+  });
   if (earningsVisible && earningsData) {
     earningsData.events.forEach((ev) => {
       markers.push({
@@ -1532,6 +1544,9 @@ function App() {
   const movesRef = useRef(null);
   const movesVisibleRef = useRef(true);
   const crossVisibleRef = useRef(false);
+  const candlesVisibleRef = useRef(false);
+  const candlesRef = useRef([]);
+  const [candleTip, setCandleTip] = useState(null);
   const marksRef = useRef(null);
   const marksVisibleRef = useRef(true);
   const positionRef = useRef(null);
@@ -1795,6 +1810,13 @@ function App() {
       return;
     }
 
+    if (groupId === 'candles') {
+      candlesVisibleRef.current = nextVisible;
+      if (!nextVisible) setCandleTip(null);
+      refreshMarkers();
+      return;
+    }
+
     if (groupId === 'earnings' || groupId === 'moves' || groupId === 'trades') {
       if (groupId === 'earnings') {
         earningsVisibleRef.current = nextVisible;
@@ -1849,7 +1871,9 @@ function App() {
     movesVisibleRef.current = newVisibility.moves;
     marksVisibleRef.current = newVisibility.trades;
     crossVisibleRef.current = newVisibility.maCross;
+    candlesVisibleRef.current = newVisibility.candles;
     refreshMarkers();
+    if (!newVisibility.candles) setCandleTip(null);
     if (!newVisibility.earnings) setEarningsTip(null);
     if (!newVisibility.moves) setMoveDetail(null);
     if (!newVisibility.trades) setTradeTip(null);
@@ -1899,7 +1923,19 @@ function App() {
     saveSidebarPrefs({ tab: sidebarTabRef.current, pinned });
   }
 
+  // Today's bar is left out while the session is open: its shape is still
+  // changing.
+  // Seans açıkken bugünün barı dışarıda; şekli hâlâ değişiyor.
+  function visibleCandles() {
+    if (!candlesVisibleRef.current) return [];
+    const rows = loadedDataRef.current;
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
+    const unfinished = bistSession().open && rows.length > 0 && dateOf(rows[rows.length - 1]) === today;
+    return findCandles(unfinished ? rows.slice(0, -1) : rows);
+  }
+
   function refreshMarkers() {
+    candlesRef.current = visibleCandles();
     applyMarkers(earningsMarkersRef.current, {
       earningsData: earningsRef.current,
       earningsVisible: earningsVisibleRef.current,
@@ -1909,6 +1945,7 @@ function App() {
       marksVisible: marksVisibleRef.current,
       rows: loadedDataRef.current,
       crossVisible: crossVisibleRef.current,
+      candles: candlesRef.current,
       str: STRINGS[langRef.current],
     });
   }
@@ -2957,6 +2994,7 @@ function App() {
         marksVisibleRef.current = shown.trades;
         anchorsVisibleRef.current = shown.anchors;
         crossVisibleRef.current = shown.maCross;
+        candlesVisibleRef.current = shown.candles;
         refreshMarkers();
         // Re-read on every refresh, not once at setup: a stale cache draws the
         // chart with an older last bar, and the label would stay on that bar's
@@ -3056,6 +3094,17 @@ function App() {
           setEarningsTip({ x: param.point.x, y: param.point.y, event: ev });
         });
 
+        chart.subscribeCrosshairMove((param) => {
+          const date = candlesRef.current.length && param.time && param.point ? timeToISO(param.time) : null;
+          const rows = loadedDataRef.current;
+          const hit = date ? candlesRef.current.find(({ index }) => rows[index] && dateOf(rows[index]) === date) : null;
+          if (!hit) {
+            setCandleTip((prev) => (prev ? null : prev));
+            return;
+          }
+          setCandleTip({ x: param.point.x, y: param.point.y, kind: hit.kind, side: hit.side });
+        });
+
         // Read off marksRef, not a map built here: the trades arrive after this
         // subscription. The tip hangs off the marker, not the cursor, so it does
         // not land on the earnings tip when both fall on one day.
@@ -3134,6 +3183,8 @@ function App() {
       earningsRef.current = null;
       earningsMarkersRef.current = null;
       setEarningsTip(null);
+      candlesRef.current = [];
+      setCandleTip(null);
       setBarChangeTip(null);
       setEarningsNext(null);
       setQuote(null);
@@ -5014,6 +5065,36 @@ function App() {
                 }}
               >
                 {formatChange(barChangeTip.pct)}
+              </div>
+            )}
+
+            {candleTip && !earningsTip && (
+              <div
+                className="stc-header"
+                style={{
+                  position: 'absolute',
+                  left: Math.max(8, Math.min(candleTip.x + 14, (chartContainerRef.current?.clientWidth ?? 0) - 250)),
+                  top: Math.max(8, candleTip.y + 18),
+                  zIndex: 30,
+                  flexDirection: 'column',
+                  alignItems: 'flex-start',
+                  gap: '3px',
+                  padding: '8px 12px',
+                  width: '230px',
+                  fontSize: '12px',
+                  color: 'var(--text)',
+                  pointerEvents: 'none',
+                }}
+              >
+                <strong
+                  style={{
+                    fontSize: '13px',
+                    color: candleTip.side > 0 ? 'var(--up)' : candleTip.side < 0 ? 'var(--down)' : 'var(--text-strong)',
+                  }}
+                >
+                  {str.candleKinds[candleTip.kind].name}
+                </strong>
+                <span>{str.candleKinds[candleTip.kind].hint}</span>
               </div>
             )}
 
