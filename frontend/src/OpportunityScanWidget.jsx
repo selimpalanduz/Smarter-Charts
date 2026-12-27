@@ -19,13 +19,14 @@ const DEFAULTS = {
   turnover: '50',
   drop: '30',
   bars: '10',
+  rebound: '30',
   calm: '100',
   dry: '',
   pe: '',
 };
 
-const cell = { padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap' };
-const firstCell = { ...cell, textAlign: 'left' };
+const cell = { padding: '6px 3px', textAlign: 'right', whiteSpace: 'nowrap' };
+const firstCell = { ...cell, paddingLeft: '8px', textAlign: 'left' };
 const headRow = {
   color: 'var(--text-dim)',
   fontSize: '11px',
@@ -150,6 +151,7 @@ function OpportunityScanWidget({ onSelectSymbol }) {
     const floor = bound(limits.turnover);
     const drop = bound(limits.drop);
     const bars = bound(limits.bars);
+    const rebound = bound(limits.rebound);
     const calm = bound(limits.calm);
     const dry = bound(limits.dry);
     const pe = bound(limits.pe);
@@ -159,6 +161,7 @@ function OpportunityScanWidget({ onSelectSymbol }) {
       .filter((r) => (floor == null ? true : atLeast(r.liquidity, floor * MILLION)))
       .filter((r) => atLeast(r.fall.drop, drop))
       .filter((r) => atLeast(r.fall.barsSinceLow, bars))
+      .filter((r) => atMost(r.fall.rebound, rebound))
       .filter((r) => atMost(r.calm, calm))
       .filter((r) => atMost(r.dryness, dry))
       .filter((r) => atMost(r.pe, pe))
@@ -249,6 +252,13 @@ function OpportunityScanWidget({ onSelectSymbol }) {
                 onChange={setLimit('bars')}
               />
               <NumberField
+                id="opp-max-rebound"
+                label={t.oppMaxRebound}
+                hint={t.oppMaxReboundHint}
+                value={limits.rebound}
+                onChange={setLimit('rebound')}
+              />
+              <NumberField
                 id="opp-max-calm"
                 label={t.oppMaxCalm}
                 hint={t.oppMaxCalmHint}
@@ -314,6 +324,7 @@ function OpportunityScanWidget({ onSelectSymbol }) {
                       {view === 'calm' ? (
                         <>
                           <th style={cell} title={t.oppColSinceLowTitle}>{t.oppColSinceLow}</th>
+                          <th style={cell} title={t.colReboundTitle}>{t.colRebound}</th>
                           <th style={cell} title={t.oppColCalmTitle}>{t.oppColCalm}</th>
                           <th style={cell} title={t.oppColDryTitle}>{t.oppColDry}</th>
                         </>
@@ -335,6 +346,9 @@ function OpportunityScanWidget({ onSelectSymbol }) {
                           <>
                             <td style={{ ...cell, color: 'var(--text-dim)' }}>
                               {r.fall.barsSinceLow == null ? '-' : r.fall.barsSinceLow}
+                            </td>
+                            <td style={{ ...cell, color: 'var(--text-dim)' }}>
+                              {r.fall.rebound == null ? '-' : `+${r.fall.rebound.toFixed(0)}%`}
                             </td>
                             <td style={{ ...cell, color: belowBaseColor(r.calm) }}>{ratio(r.calm)}</td>
                             <td style={{ ...cell, color: belowBaseColor(r.dryness) }}>{ratio(r.dryness)}</td>

@@ -5,12 +5,12 @@ import { useT } from './i18n.js';
 
 const POLL_MS = 2000;
 const WINDOWS = ['3m', '6m', '1y', '2y'];
-const VIEWS = ['multiples', 'fall'];
+const VIEWS = ['fall', 'multiples'];
 const MULTIPLES = ['pe', 'pb', 'evEbitda'];
 const BILLION = 1e9;
 
-const cell = { padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap' };
-const firstCell = { ...cell, textAlign: 'left' };
+const cell = { padding: '6px 3px', textAlign: 'right', whiteSpace: 'nowrap' };
+const firstCell = { ...cell, paddingLeft: '8px', textAlign: 'left' };
 const headRow = {
   color: 'var(--text-dim)',
   fontSize: '11px',
@@ -109,8 +109,9 @@ function DrawdownScanWidget({ onSelectSymbol }) {
   const [scan, setScan] = useState(null);
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [window_, setWindow] = useState('1y');
-  const [view, setView] = useState('multiples');
+  const [view, setView] = useState('fall');
   const [minDrop, setMinDrop] = useState('50');
   const [minCap, setMinCap] = useState('');
   const [ranges, setRanges] = useState({
@@ -183,48 +184,61 @@ function DrawdownScanWidget({ onSelectSymbol }) {
         <>
           <span className="stc-prose">{t.drawdownScanIntro}</span>
 
-          <div className="stc-seg" role="group" aria-label={t.drawdownWindowLabel} style={{ alignSelf: 'flex-start' }}>
-            {WINDOWS.map((id) => (
-              <button
-                key={id}
-                className={window_ === id ? 'is-active' : ''}
-                aria-pressed={window_ === id}
-                title={t.drawdownWindowHint[id]}
-                onClick={() => setWindow(id)}
-              >
-                {t.drawdownWindows[id]}
-              </button>
-            ))}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div className="stc-seg" role="group" aria-label={t.drawdownWindowLabel}>
+              {WINDOWS.map((id) => (
+                <button
+                  key={id}
+                  className={window_ === id ? 'is-active' : ''}
+                  aria-pressed={window_ === id}
+                  title={t.drawdownWindowHint[id]}
+                  onClick={() => setWindow(id)}
+                >
+                  {t.drawdownWindows[id]}
+                </button>
+              ))}
+            </div>
+            <button
+              className="stc-panel-fold"
+              onClick={() => setFiltersOpen((o) => !o)}
+              aria-expanded={filtersOpen}
+              style={{ fontSize: '12px', color: 'var(--text-dim)' }}
+            >
+              <span className={`stc-fold-chevron ${filtersOpen ? 'is-open' : ''}`} aria-hidden="true" />
+              {t.oppFilters}
+            </button>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <NumberField
-              id="dd-min-drop"
-              label={t.drawdownMinDrop}
-              hint={t.drawdownMinDropHint}
-              value={minDrop}
-              onChange={setMinDrop}
-            />
-            {MULTIPLES.map((key) => (
-              <RangeField
-                key={key}
-                id={`dd-${key}`}
-                label={t.ratioLabels[key]}
-                hint={t.ratioHints[key]}
-                range={ranges[key]}
-                onChange={(next) => setRanges((prev) => ({ ...prev, [key]: next }))}
-                t={t}
+          {filtersOpen && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <NumberField
+                id="dd-min-drop"
+                label={t.drawdownMinDrop}
+                hint={t.drawdownMinDropHint}
+                value={minDrop}
+                onChange={setMinDrop}
               />
-            ))}
-            <NumberField
-              id="dd-min-cap"
-              label={t.drawdownMinCap}
-              hint={t.drawdownMinCapHint}
-              value={minCap}
-              onChange={setMinCap}
-              width="78px"
-            />
-          </div>
+              {MULTIPLES.map((key) => (
+                <RangeField
+                  key={key}
+                  id={`dd-${key}`}
+                  label={t.ratioLabels[key]}
+                  hint={t.ratioHints[key]}
+                  range={ranges[key]}
+                  onChange={(next) => setRanges((prev) => ({ ...prev, [key]: next }))}
+                  t={t}
+                />
+              ))}
+              <NumberField
+                id="dd-min-cap"
+                label={t.drawdownMinCap}
+                hint={t.drawdownMinCapHint}
+                value={minCap}
+                onChange={setMinCap}
+                width="78px"
+              />
+            </div>
+          )}
 
           {error && <span style={{ color: 'var(--down)', fontSize: '12px' }}>{error}</span>}
           {scan?.updatedAt && (
