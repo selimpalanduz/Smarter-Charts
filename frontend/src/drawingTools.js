@@ -921,3 +921,119 @@ export class FormationPrimitive {
     ctx.restore();
   }
 }
+
+// Stands left of the oldest bar once there is no more history to load: a chick
+// hatching, with a caption and the date under it.
+// Yüklenecek geçmiş kalmayınca en eski barın solunda duruyor: yumurtadan çıkan
+// bir civciv, altında yazısı ve tarihi.
+const HATCH_GAP = 84;
+const HATCH_MARGIN = 60;
+
+export class HistoryStartPrimitive {
+  constructor(point, caption, date) {
+    this._point = point;
+    this._caption = caption;
+    this._date = date;
+    this._paneViews = [new BasePaneView(this)];
+    this._chart = null;
+    this._series = null;
+    this._requestUpdate = null;
+  }
+
+  attached({ chart, series, requestUpdate }) {
+    this._chart = chart;
+    this._series = series;
+    this._requestUpdate = requestUpdate;
+    requestUpdate();
+  }
+
+  detached() {
+    this._chart = null;
+    this._series = null;
+    this._requestUpdate = null;
+  }
+
+  updateAllViews() {
+    this._paneViews.forEach((v) => v.update());
+  }
+
+  paneViews() {
+    return this._paneViews;
+  }
+
+  setCaption(caption) {
+    this._caption = caption;
+    this._requestUpdate?.();
+  }
+
+  _draw(ctx, mediaSize) {
+    if (!this._chart || !this._series) return;
+    const barX = this._chart.timeScale().timeToCoordinate(this._point.time);
+    const barY = this._series.priceToCoordinate(this._point.price);
+    if (barX === null || barY === null) return;
+    const x = barX - HATCH_GAP;
+    const y = Math.min(Math.max(barY, HATCH_MARGIN), mediaSize.height - HATCH_MARGIN);
+
+    ctx.save();
+    ctx.translate(x, y);
+    this._drawChick(ctx);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = colors().chartText;
+    ctx.font = "600 12px 'Archivo', sans-serif";
+    ctx.fillText(this._caption, 0, 38);
+    ctx.font = '11px ui-monospace, Consolas, monospace';
+    ctx.fillText(this._date, 0, 53);
+    ctx.restore();
+  }
+
+  _drawChick(ctx) {
+    const shape = (fill, trace) => {
+      ctx.beginPath();
+      trace();
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+    };
+    const dot = (fill, x, y, r) => shape(fill, () => ctx.arc(x, y, r, 0, Math.PI * 2));
+
+    // Head, tuft, eyes, cheeks, beak.
+    // Baş, perçem, gözler, yanaklar, gaga.
+    ctx.strokeStyle = '#e0a800';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -21);
+    ctx.quadraticCurveTo(-1, -27, -5, -28);
+    ctx.moveTo(0, -21);
+    ctx.quadraticCurveTo(1, -27, 5, -27);
+    ctx.stroke();
+    dot('#ffd23f', 0, -7, 15);
+    dot('#2b2b2b', -5.5, -10, 2.2);
+    dot('#2b2b2b', 5.5, -10, 2.2);
+    dot('#ffffff', -4.8, -10.8, 0.8);
+    dot('#ffffff', 6.2, -10.8, 0.8);
+    dot('#ff9f8a', -10, -5, 2.2);
+    dot('#ff9f8a', 10, -5, 2.2);
+    shape('#f08a24', () => {
+      ctx.moveTo(-3.5, -7);
+      ctx.lineTo(3.5, -7);
+      ctx.lineTo(0, -2.5);
+    });
+
+    // The lower half of the shell, its broken edge in front of the chick.
+    // Kabuğun alt yarısı; kırık kenarı civcivin önünde.
+    shape('#f6efe0', () => {
+      ctx.moveTo(-18, 0);
+      [[-12, 5], [-7, -1], [-1, 5], [5, -1], [11, 5], [18, 0]].forEach(([px, py]) => ctx.lineTo(px, py));
+      ctx.bezierCurveTo(18, 14, 10, 22, 0, 22);
+      ctx.bezierCurveTo(-10, 22, -18, 14, -18, 0);
+    });
+    ctx.strokeStyle = '#b9a988';
+    ctx.lineWidth = 1.2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    dot('#e3d5b8', -7, 13, 1.8);
+    dot('#e3d5b8', 6, 11, 1.4);
+    dot('#e3d5b8', 2, 17, 1.2);
+  }
+}

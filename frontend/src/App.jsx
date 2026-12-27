@@ -16,6 +16,7 @@ import {
   SRZonePrimitive,
   DailyChangePrimitive,
   FormationPrimitive,
+  HistoryStartPrimitive,
 } from './drawingTools.js';
 import SymbolPicker from './SymbolPicker.jsx';
 import FundamentalsView from './FundamentalsView.jsx';
@@ -1573,6 +1574,7 @@ function App() {
   const formationPrimitiveRef = useRef(null);
   const formationRequestRef = useRef(0);
   const loadOlderRef = useRef(null);
+  const historyStartRef = useRef(null);
 
   const [selectedDrawing, setSelectedDrawing] = useState(null);
   const selectedDrawingRef = useRef(null);
@@ -2768,6 +2770,18 @@ function App() {
     let historyRetries = 0;
     let historyRetryId = null;
 
+    function showHistoryStart() {
+      const first = loadedData[0];
+      const date = dateOf(first);
+      const primitive = new HistoryStartPrimitive(
+        { time: date, price: first.Close },
+        STRINGS[langRef.current].historyStart,
+        formatDateTR(date),
+      );
+      seriesMapRef.current.candle.attachPrimitive(primitive);
+      historyStartRef.current = primitive;
+    }
+
     // `target` asks for everything back to that date in one request, for a jump
     // that a chunk at a time would take decades of requests to reach.
     // `target` o tarihe kadar her şeyi tek istekte alıyor; parça parça gitmenin
@@ -2800,11 +2814,14 @@ function App() {
             }, HISTORY_RETRY_MS);
           } else {
             noMoreData = true;
+            setError(null);
+            if (!historyPending) showHistoryStart();
           }
           return;
         }
 
         historyRetries = 0;
+        setError(null);
 
         const previousRange = chart.timeScale().getVisibleLogicalRange();
 
@@ -3109,6 +3126,7 @@ function App() {
       setTradeTip(null);
       setTradeTicket(null);
       loadOlderRef.current = null;
+      historyStartRef.current = null;
       formationPrimitiveRef.current = null;
       formationRequestRef.current += 1;
       setFormations(null);
@@ -3158,6 +3176,7 @@ function App() {
     if (!chart) return;
     chart.applyOptions({ localization: { locale: STRINGS[lang].locale } });
     applySeriesTitles(seriesMapRef.current, STRINGS[lang].seriesTitles);
+    historyStartRef.current?.setCaption(STRINGS[lang].historyStart);
     applyAvgCost(seriesMapRef.current.candle, avgCostLineRef, positionRef.current, marksVisibleRef.current, STRINGS[lang]);
     refreshMarkers();
     applyAnchors(seriesMapRef.current.candle, anchorLinesRef, anchorsRef.current, visibility.anchors, STRINGS[lang]);

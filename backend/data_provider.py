@@ -612,6 +612,12 @@ def get_price_history(symbol: str, start: str, end: str) -> tuple[list[dict], bo
             ttm_eps = eps_future.result()
             bvps = bvps_future.result()
 
+    # Before the symbol's first bar there is nothing, and add_indicators fails
+    # on an empty frame.
+    # Sembolün ilk barından önce veri yok; add_indicators boş tabloda hata veriyor.
+    if df.empty:
+        return [], stale, history_pending
+
     df = bp.add_indicators(df)
     for period in MA_PERIODS:
         df[f"SMA_{period}"] = df["Close"].rolling(period).mean()
