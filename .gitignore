@@ -20,3 +20,4 @@ backend/data/opportunity_scan.json
 backend/data/formation_scores.json
 backend/data/formation_scan.json
 backend/data/news_volume.json
+backend/data/momentum_prices.*
