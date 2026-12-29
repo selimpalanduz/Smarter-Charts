@@ -4,8 +4,8 @@ Only clear swing highs/lows count: a pivot must stand out by at least
 PIVOT_PROMINENCE_ATR times the average true range. Pivots within ZONE_SPAN_ATR
 of each other form a zone; a zone is kept if it was touched at least twice,
 comes from one major or recent swing, or is the window high/low. Stronger zones
-suppress weaker ones within MIN_SEPARATION_ATR, and only the nearest few on each
-side are returned so the chart stays readable.
+suppress weaker ones within MIN_SEPARATION_ATR, and only the nearest and the
+strongest few on each side are returned so the chart stays readable.
 
 Out-of-sample tests on BIST daily data showed no horizontal level method holds
 price more often than random levels, so these zones are a visual reference only.
@@ -17,7 +17,7 @@ Sadece belirgin dönüş noktaları sayılır: bir pivot ortalama gerçek aralı
 içinde olan pivotlar bir zone oluşturur; zone en az iki kez test edildiyse,
 tek bir büyük ya da yakın tarihli dönüşten geliyorsa veya pencerenin zirve/dibiyse tutulur. Güçlü
 zone'lar MIN_SEPARATION_ATR içindeki zayıfları bastırır ve grafik okunur kalsın diye
-her yönde sadece en yakın birkaç zone döner.
+her yönde sadece en yakın ve en güçlü birkaç zone döner.
 
 BIST günlük verisindeki örneklem dışı testlerde hiçbir yatay seviye yöntemi
 fiyatı rastgele seviyelerden daha sık tutmadı; bu zone'lar sadece görsel referanstır.
@@ -41,10 +41,13 @@ PIVOT_PROMINENCE_ATR = 1.0
 MAJOR_PROMINENCE_ATR = 4.0
 RECENT_BARS = 60
 ZONE_SPAN_ATR = 1.0
-MIN_SEPARATION_ATR = 1.5
+MIN_SEPARATION_ATR = 1.0
 MIN_HALF_WIDTH_ATR = 0.25
 MIN_TOUCHES = 2
-MAX_PER_SIDE = 4
+# Zones returned on each side: the nearest ones, then the strongest of the rest.
+# Her yönde dönen zone'lar: en yakınlar, sonra kalanların en güçlüleri.
+NEAREST_PER_SIDE = 3
+STRONGEST_PER_SIDE = 2
 
 
 def _atr_pct(df: pd.DataFrame) -> float:
@@ -83,13 +86,27 @@ def _pivots(log_high: np.ndarray, log_low: np.ndarray, atr: float) -> list[tuple
     return sorted(pivots)
 
 
+def _strength(group: list[tuple[float, float, int]]) -> float:
+    return sum(min(prominence, MAJOR_PROMINENCE_ATR) for _, prominence, _ in group)
+
+
 def _cluster(pivots: list[tuple[float, float, int]], span: float) -> list[list[tuple[float, float, int]]]:
+    """
+    Pivots grouped into windows of `span`, the strongest window taken first.
+    Cutting from the lowest pivot upwards instead splits a level wherever a
+    window happens to fill up.
+
+    Pivotlar `span` genişliğinde pencerelere ayrılıyor, önce en güçlüsü
+    alınıyor. En alttaki pivottan yukarı doğru kesmek, bir seviyeyi pencerenin
+    dolduğu rastgele yerden bölüyor.
+    """
+    remaining = list(pivots)
     groups: list[list[tuple[float, float, int]]] = []
-    for pivot in pivots:
-        if groups and pivot[0] - groups[-1][0][0] <= span:
-            groups[-1].append(pivot)
-        else:
-            groups.append([pivot])
+    while remaining:
+        windows = ([p for p in remaining if 0 <= p[0] - start[0] <= span] for start in remaining)
+        best = max(windows, key=_strength)
+        groups.append(best)
+        remaining = [p for p in remaining if p not in best]
     return groups
 
 
@@ -124,7 +141,7 @@ def find_sr_levels(df: pd.DataFrame) -> tuple[list[dict], list[dict]]:
                 "mean": mean,
                 "touches": len(group),
                 "extreme": is_extreme,
-                "score": sum(min(s, MAJOR_PROMINENCE_ATR) for _, s, _ in group),
+                "score": _strength(group),
             }
         )
 
@@ -139,8 +156,10 @@ def find_sr_levels(df: pd.DataFrame) -> tuple[list[dict], list[dict]]:
     # or low the whole window is measured against, however far price has moved.
     # Dönemin uç zone'u mesafe elemesinden muaf: fiyat ne kadar uzaklaşmış olursa
     # olsun, tüm pencerenin ölçüldüğü zirve ya da dip orası.
-    def nearest(side: list[dict]) -> list[dict]:
-        picked = sorted(side, key=lambda z: abs(z["mean"] - current))[:MAX_PER_SIDE]
+    def select(side: list[dict]) -> list[dict]:
+        by_distance = sorted(side, key=lambda z: abs(z["mean"] - current))
+        picked, rest = by_distance[:NEAREST_PER_SIDE], by_distance[NEAREST_PER_SIDE:]
+        picked += sorted(rest, key=lambda z: z["score"], reverse=True)[:STRONGEST_PER_SIDE]
         extreme = next((z for z in side if z["extreme"]), None)
         if extreme is not None and not any(z is extreme for z in picked):
             picked.append(extreme)
@@ -154,8 +173,8 @@ def find_sr_levels(df: pd.DataFrame) -> tuple[list[dict], list[dict]]:
             "touches": z["touches"],
         }
 
-    resistances = sorted(nearest([z for z in kept if z["mean"] > current]), key=lambda z: z["mean"])
-    supports = sorted(nearest([z for z in kept if z["mean"] <= current]), key=lambda z: z["mean"], reverse=True)
+    resistances = sorted(select([z for z in kept if z["mean"] > current]), key=lambda z: z["mean"])
+    supports = sorted(select([z for z in kept if z["mean"] <= current]), key=lambda z: z["mean"], reverse=True)
     return [to_price(z) for z in resistances], [to_price(z) for z in supports]
 
 

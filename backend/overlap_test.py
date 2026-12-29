@@ -33,6 +33,9 @@ turned, the profile peaks where it stayed. Checked afterwards: a looser peak
 (prominence 0.03) lifts the lead over lone zones to +3.4pp (+0.4 to +6.3), but
 no definition tried (0.03, 0.10, 0.20) beats plain levels.
 
+Run again the same day after sr_zones.py changed how it groups swings: still not
+passed (BIST 100: 44.9%, 43.4%, 47.8%; BIST 30: 44.5%, 42.1%, 46.0%).
+
 Usage: python overlap_test.py [fetch]
 
 Destek/direnç bölgeleri, maliyet profilinin de tepe yaptığı yerde daha iyi
@@ -69,6 +72,9 @@ Bölgeler tepeye rastgele yerlerden daha seyrek denk geliyor (%13,5'e karşı
 Sonradan bakıldı: gevşek tepe tanımı (0,03) yalnız bölgelere farkı +3,4 puana
 çıkarıyor (+0,4 ile +6,3), ama denenen hiçbir tanım (0,03, 0,10, 0,20) sade
 seviyeleri geçmiyor.
+
+Aynı gün, sr_zones.py'nin dönüşleri gruplama biçimi değişince yeniden koşuldu:
+yine geçmedi (BIST 100: %44,9, %43,4, %47,8; BIST 30: %44,5, %42,1, %46,0).
 """
 
 import sys
