@@ -922,6 +922,122 @@ export class FormationPrimitive {
   }
 }
 
+// The change between two days' closes: a band over the days, a line from close
+// to close and a label with the result. Temporary, so it cannot be grabbed and
+// is never saved.
+// İki günün kapanışı arasındaki değişim: günlerin üstünde bir bant, kapanıştan
+// kapanışa bir çizgi ve sonucu yazan etiket. Geçici; tutulamıyor, saklanmıyor.
+const MEASURE_LABEL_HEIGHT = 44;
+const MEASURE_LABEL_MARGIN = 8;
+
+export class MeasurePrimitive {
+  constructor(start, end, describe) {
+    this._start = start;
+    this._end = end;
+    this._describe = describe;
+    this._paneViews = [new BasePaneView(this)];
+    this._chart = null;
+    this._series = null;
+    this._requestUpdate = null;
+  }
+
+  attached({ chart, series, requestUpdate }) {
+    this._chart = chart;
+    this._series = series;
+    this._requestUpdate = requestUpdate;
+    requestUpdate();
+  }
+
+  detached() {
+    this._requestUpdate?.();
+    this._chart = null;
+    this._series = null;
+    this._requestUpdate = null;
+  }
+
+  updateAllViews() {
+    this._paneViews.forEach((v) => v.update());
+  }
+
+  paneViews() {
+    return this._paneViews;
+  }
+
+  setEnd(end) {
+    this._end = end;
+    this._requestUpdate?.();
+  }
+
+  _draw(ctx, mediaSize) {
+    if (!this._chart || !this._series) return;
+    // The earlier day is always the base, whichever was clicked first.
+    // Hangisi önce tıklanırsa tıklansın, temel hep erken olan gün.
+    const [from, to] = this._start.time <= this._end.time ? [this._start, this._end] : [this._end, this._start];
+    const x1 = this._chart.timeScale().timeToCoordinate(from.time);
+    const x2 = this._chart.timeScale().timeToCoordinate(to.time);
+    const y1 = this._series.priceToCoordinate(from.price);
+    const y2 = this._series.priceToCoordinate(to.price);
+    if (x1 === null || x2 === null || y1 === null || y2 === null) return;
+
+    const rising = to.price >= from.price;
+    const color = rising ? colors().up : colors().down;
+
+    ctx.save();
+    ctx.globalAlpha = 0.4;
+    ctx.fillStyle = rising ? colors().upSoft : colors().downSoft;
+    ctx.fillRect(x1, 0, x2 - x1, mediaSize.height);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    [x1, x2].forEach((x) => {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, mediaSize.height);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    [[x1, y1], [x2, y2]].forEach(([x, y]) => {
+      ctx.beginPath();
+      ctx.arc(x, y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    });
+
+    if (from.time !== to.time) this._drawLabel(ctx, mediaSize, (x1 + x2) / 2, Math.min(y1, y2), color, this._describe(from, to));
+    ctx.restore();
+  }
+
+  _drawLabel(ctx, mediaSize, centerX, topY, color, { result, span }) {
+    const resultFont = "600 14px 'JetBrains Mono', monospace";
+    const spanFont = "11px 'JetBrains Mono', monospace";
+    ctx.font = resultFont;
+    const resultWidth = ctx.measureText(result).width;
+    ctx.font = spanFont;
+    const width = Math.max(resultWidth, ctx.measureText(span).width) + 20;
+    const clamp = (value, max) => Math.max(MEASURE_LABEL_MARGIN, Math.min(value, max - MEASURE_LABEL_MARGIN));
+    const left = clamp(centerX - width / 2, mediaSize.width - width);
+    const top = clamp(topY - MEASURE_LABEL_HEIGHT - 14, mediaSize.height - MEASURE_LABEL_HEIGHT);
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.roundRect(left, top, width, MEASURE_LABEL_HEIGHT, 4);
+    ctx.fill();
+    ctx.fillStyle = colors().chartBg;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = resultFont;
+    ctx.fillText(result, left + width / 2, top + 15);
+    ctx.font = spanFont;
+    ctx.fillText(span, left + width / 2, top + 32);
+  }
+}
+
 // Stands left of the oldest bar once there is no more history to load: a chick
 // hatching, with a caption and the date under it.
 // Yüklenecek geçmiş kalmayınca en eski barın solunda duruyor: yumurtadan çıkan

@@ -17,6 +17,7 @@ import {
   DailyChangePrimitive,
   FormationPrimitive,
   HistoryStartPrimitive,
+  MeasurePrimitive,
 } from './drawingTools.js';
 import SymbolPicker from './SymbolPicker.jsx';
 import FundamentalsView from './FundamentalsView.jsx';
@@ -1581,6 +1582,7 @@ function App() {
   const pendingPointRef = useRef(null);
   const drawingsRef = useRef([]);
   const previewPrimitiveRef = useRef(null);
+  const measureRef = useRef(null);
 
   const patternHighlightRef = useRef(null);
   const [patternSearch, setPatternSearch] = useState(null);
@@ -1990,6 +1992,7 @@ function App() {
 
   function handleSelectTool(toolId) {
     pendingPointRef.current = null;
+    clearMeasure();
     const series = seriesMapRef.current.candle;
     if (previewPrimitiveRef.current && series) {
       series.detachPrimitive(previewPrimitiveRef.current);
@@ -2233,7 +2236,7 @@ function App() {
     const box = chartContainerRef.current.getBoundingClientRect();
     setChartMenu({
       x: Math.max(0, Math.min(e.clientX - box.left, box.width - 240)),
-      y: Math.max(0, Math.min(e.clientY - box.top, box.height - 112)),
+      y: Math.max(0, Math.min(e.clientY - box.top, box.height - 144)),
       price: formatPrice(price),
       failed: false,
     });
@@ -2269,6 +2272,52 @@ function App() {
     setTouchPrice(Number(chartMenu.price));
     setChartMenu(null);
     openSidebarTab('context');
+  }
+
+  function clearMeasure() {
+    if (!measureRef.current) return;
+    seriesMapRef.current.candle?.detachPrimitive(measureRef.current);
+    measureRef.current = null;
+  }
+
+  function handleMeasureFromMenu() {
+    setChartMenu(null);
+    handleSelectTool(null);
+    setActiveTool('measure');
+  }
+
+  function closeAt(time) {
+    const date = timeToISO(time);
+    const index = loadedDataRef.current.findIndex((row) => dateOf(row) === date);
+    return index < 0 ? null : { time: date, price: loadedDataRef.current[index].Close };
+  }
+
+  // Days are counted at draw time: loading older history shifts the indexes.
+  // Günler çizim anında sayılıyor: eski geçmiş yüklenince sıra numaraları kayıyor.
+  function describeMeasure(from, to) {
+    const rows = loadedDataRef.current;
+    const days = rows.filter((row) => dateOf(row) > from.time && dateOf(row) <= to.time).length;
+    const change = to.price - from.price;
+    return {
+      result: `${signed((change / from.price) * 100)}%  (${signed(change)})`,
+      span: `${formatDateTR(from.time)} – ${formatDateTR(to.time)} · ${STRINGS[langRef.current].measureDays(days)}`,
+    };
+  }
+
+  function handleMeasureClick(time) {
+    const point = closeAt(time);
+    if (!point) return;
+    const start = pendingPointRef.current;
+    if (!start) {
+      pendingPointRef.current = point;
+      measureRef.current = new MeasurePrimitive(point, point, describeMeasure);
+      seriesMapRef.current.candle.attachPrimitive(measureRef.current);
+      return;
+    }
+    if (start.time === point.time) return;
+    measureRef.current?.setEnd(point);
+    pendingPointRef.current = null;
+    setActiveTool(null);
   }
 
   function markFocusedDay() {
@@ -2413,6 +2462,12 @@ function App() {
     if (!series || !chart || !param.point) return;
 
     if (!tool) {
+      // The first click after a measurement only puts it away.
+      // Ölçümden sonraki ilk tıklama yalnız onu kaldırıyor.
+      if (measureRef.current) {
+        clearMeasure();
+        return;
+      }
       handleSelectDrawing(param.point.x, param.point.y);
       if (!selectedDrawingRef.current && movesVisibleRef.current && param.time) {
         const date = timeToISO(param.time);
@@ -2426,6 +2481,10 @@ function App() {
     }
 
     if (!param.time) return;
+    if (tool === 'measure') {
+      handleMeasureClick(param.time);
+      return;
+    }
     const price = series.coordinateToPrice(param.point.y);
     if (price === null) return;
 
@@ -2693,6 +2752,11 @@ function App() {
 
   function handleCrosshairMove(param) {
     const tool = activeToolRef.current;
+    if (tool === 'measure' && pendingPointRef.current && param.point && param.time) {
+      const point = closeAt(param.time);
+      if (point) measureRef.current?.setEnd(point);
+      return;
+    }
     if (!pendingPointRef.current || !TWO_POINT_TOOLS.includes(tool)) return;
     if (!param.point || !param.time) return;
 
@@ -2769,6 +2833,8 @@ function App() {
           document.activeElement.blur();
         } else if (activeToolRef.current) {
           handleSelectTool(null);
+        } else if (measureRef.current) {
+          clearMeasure();
         } else if (selectedDrawingRef.current) {
           clearSelection();
         } else {
@@ -3211,6 +3277,7 @@ function App() {
       setPatternSearch(null);
       pendingPointRef.current = null;
       previewPrimitiveRef.current = null;
+      measureRef.current = null;
       selectedDrawingRef.current = null;
       setSelectedDrawing(null);
       setSelectedExtend({ left: false, right: false });
@@ -5186,6 +5253,9 @@ function App() {
                 </button>
                 <button className="stc-menu-item" role="menuitem" onClick={handleShowTouches}>
                   <span>{str.touchMenu}</span>
+                </button>
+                <button className="stc-menu-item" role="menuitem" onClick={handleMeasureFromMenu}>
+                  <span>{str.measureMenu}</span>
                 </button>
               </div>
             )}
