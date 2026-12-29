@@ -56,6 +56,7 @@ import pandas as pd
 from borsapy.technical import calculate_atr, calculate_rsi
 
 import price_cache
+import sharp_fall
 from fundamentals import valuation
 from volume_scanner import _load_tickers
 
@@ -427,6 +428,7 @@ def _analyze(symbol: str) -> dict | None:
         "calm": _calm(df),
         "rsi": round(float(rsi.iloc[-1]), 1) if rsi.notna().any() else None,
         "windows": windows,
+        "sharpFall": sharp_fall.find(df),
         **_volume(df),
         **_multiples(symbol, market),
     }

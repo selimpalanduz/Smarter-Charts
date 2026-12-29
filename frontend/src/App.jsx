@@ -41,6 +41,7 @@ import OpportunityScanWidget from './OpportunityScanWidget.jsx';
 import SectorHeatWidget from './SectorHeatWidget.jsx';
 import NotesPanel from './NotesPanel.jsx';
 import { findCandles } from './candles.js';
+import SharpFallMark from './SharpFallMark.jsx';
 import { API_BASE } from './config.js';
 import { STRINGS, LangContext, useT } from './i18n.js';
 import { useSymbolKind, useSymbolName } from './symbolList.js';
@@ -1564,6 +1565,7 @@ function App() {
   const [barChangeTip, setBarChangeTip] = useState(null);
   const [earningsNext, setEarningsNext] = useState(null);
   const [relStrength, setRelStrength] = useState(null);
+  const [sharpFall, setSharpFall] = useState(null);
 
   const [symbol, setSymbol] = useState('THYAO');
   const symbolInputRef = useRef(null);
@@ -3332,6 +3334,20 @@ function App() {
   // arkasında boş bir panel kalırdı; bu yüzden sembolün türü değişince yalnız
   // hisseye ait katmanlar iniyor.
   useEffect(() => {
+    let cancelled = false;
+    setSharpFall(null);
+    fetch(`${API_BASE}/api/sharp-fall/${symbol}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled) setSharpFall(data?.fall ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [symbol]);
+
+  useEffect(() => {
     if (!isIndex || !STOCK_ONLY_GROUPS.some((id) => visibility[id])) return;
     applyVisibility(visibilityFor(symbolKind, visibility));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -5058,6 +5074,7 @@ function App() {
                     {signed(quote.change)}&nbsp;&nbsp;{signed(quote.changePct)}%
                   </span>
                 </button>
+                <SharpFallMark fall={sharpFall} withText />
                 {visibility.trades && position && position.shares > 1e-9 && (
                   <div className="stc-position-strip stc-mono" title={str.positionStripHint}>
                     <span>{str.psShares(formatShares(position.shares))}</span>

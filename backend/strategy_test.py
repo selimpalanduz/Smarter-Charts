@@ -34,6 +34,11 @@ falls more than 9% in a day trails the pool over the next 20 days, by 2.4pp in
 not fall 3% that day, 64-71% of these stocks trailed the pool's average, against
 55-57% of all stocks. sharp_falls() prints this.
 
+Checked on stocks not looked at before (30.12.2026): ranks 101-250 by turnover
+show the same in all three periods (64-69% against 58-60%); below rank 250 it is
+not reliable. In days 21-40 most of the gap is gone. sharp_fall.py marks such
+stocks in the app.
+
 2019-2026 was already seen by momentum_test.py, for the momentum rules only.
 
 Usage: python strategy_test.py (prices from momentum_test.py fetch)
@@ -51,6 +56,10 @@ Uyarı olarak çalışan tek kural (sonuçlardan sonra fark edildi): bir günde 
 çok düşen hisse sonraki 20 günde havuzun 2,4-3,8 puan gerisinde kalıyor. O gün
 XU100 %3 düşmediyse bu hisselerin %64-71'i ortalamanın gerisinde; bütün
 hisselerde bu oran %55-57.
+
+Daha önce bakılmamış hisselerde (30.12.2026): ciroda 101-250. sıradakilerde üç
+dönemde de aynı (%64-69'a karşı %58-60); 250'nin altında güvenilir değil. 21-40.
+günlerde farkın çoğu kayboluyor. sharp_fall.py bu hisseleri uygulamada işaretliyor.
 """
 
 import numpy as np
@@ -147,7 +156,7 @@ def measure(mask, result, same_day, any_day, months) -> dict:
     }
 
 
-def sharp_falls(level, index, pool, months) -> None:
+def sharp_falls(level, index, pool, months, ranks: str) -> None:
     """How often a stock trails the pool in the 20 days after a sharp fall. / Sert düşüş sonrası 20 gün."""
     fell = level.pct_change(fill_method=None) < -0.09
     fell &= ~(fell.shift(1, fill_value=False).rolling(REPEAT_DAYS).max().fillna(0) > 0)
@@ -155,7 +164,7 @@ def sharp_falls(level, index, pool, months) -> None:
     valid = np.isfinite(result)
     gap = result - (np.nansum(result, 1) / np.maximum(valid.sum(1), 1))[:, None]
     calm = (index.pct_change() > -0.03).to_numpy()[:, None]
-    print("\nafter a fall above 9% in a day, 20 days against the pool")
+    print(f"\nafter a fall above 9% in a day, 20 days against the pool, turnover ranks {ranks}")
     for a, b in (("2010", "2018"), ("2019", "2022"), ("2023", "2026")):
         inside = ((level.index >= a) & (level.index <= f"{b}-12-31"))[:, None]
         usual = np.mean(gap[valid & inside] < 0)
@@ -213,7 +222,9 @@ def main() -> None:
         final = table.loc[(*key, "2019-2026")]
         print(key, "PASSED" if passed[(*key, "2019-2026")] and final.t > 2 else "failed", final.round(4).to_dict())
 
-    sharp_falls(level, index, pool, months)
+    rank = turnover.where(traded).rank(axis=1, ascending=False).to_numpy()
+    for low, high in ((1, 100), (101, 250), (251, 999)):
+        sharp_falls(level, index, (rank >= low) & (rank <= high), months, f"{low}-{high}")
 
 
 if __name__ == "__main__":

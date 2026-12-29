@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE } from './config.js';
 import CsvButton from './exportTable.jsx';
+import SharpFallMark from './SharpFallMark.jsx';
 import { useT } from './i18n.js';
 
 const POLL_MS = 2000;
@@ -303,7 +304,10 @@ function DrawdownScanWidget({ onSelectSymbol }) {
                         onClick={() => onSelectSymbol(r.symbol)}
                         title={r.marketCap == null ? '' : t.drawdownRowCap(r.marketCap / BILLION)}
                       >
-                        <td style={{ ...firstCell, color: 'var(--text-strong)', fontWeight: 600 }}>{r.symbol}</td>
+                        <td style={{ ...firstCell, color: 'var(--text-strong)', fontWeight: 600 }}>
+                          {r.symbol}
+                          <SharpFallMark fall={r.sharpFall} />
+                        </td>
                         <td style={{ ...cell, color: 'var(--down)', fontWeight: 600 }}>-{r.fall.drop.toFixed(0)}%</td>
                         <td style={{ ...cell, color: 'var(--text-dim)' }} title={r.fall.highDate ?? ''}>
                           {r.fall.daysSinceHigh == null ? '-' : t.daysAgo(r.fall.daysSinceHigh)}

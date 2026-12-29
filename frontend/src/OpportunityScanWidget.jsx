@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE } from './config.js';
 import CsvButton from './exportTable.jsx';
+import SharpFallMark from './SharpFallMark.jsx';
 import { useT } from './i18n.js';
 
 const POLL_MS = 2000;
@@ -340,7 +341,10 @@ function OpportunityScanWidget({ onSelectSymbol }) {
                   <tbody className="stc-mono">
                     {rows.map((r) => (
                       <tr key={r.symbol} className="stc-row" onClick={() => onSelectSymbol(r.symbol)} title={rowTitle(r)}>
-                        <td style={{ ...firstCell, color: 'var(--text-strong)', fontWeight: 600 }}>{r.symbol}</td>
+                        <td style={{ ...firstCell, color: 'var(--text-strong)', fontWeight: 600 }}>
+                          {r.symbol}
+                          <SharpFallMark fall={r.sharpFall} />
+                        </td>
                         <td style={{ ...cell, color: 'var(--down)', fontWeight: 600 }}>-{r.fall.drop.toFixed(0)}%</td>
                         {view === 'calm' ? (
                           <>

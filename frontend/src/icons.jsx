@@ -174,3 +174,9 @@ export const DownloadIcon = (p) => (
     <path d="M5 19h14" />
   </Icon>
 );
+export const WarningIcon = (p) => (
+  <Icon {...p}>
+    <path d="M12 4L2.5 20h19z" />
+    <path d="M12 10v4M12 17v.01" />
+  </Icon>
+);

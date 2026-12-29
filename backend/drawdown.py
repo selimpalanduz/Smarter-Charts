@@ -46,6 +46,7 @@ import borsapy as bp
 import pandas as pd
 
 import price_cache
+import sharp_fall
 from fundamentals import valuation
 from volume_scanner import _load_tickers
 
@@ -251,6 +252,7 @@ def _analyze(symbol: str) -> dict | None:
         "marketCap": round(market["marketCap"]) if market else None,
         "vsMa50": round(vs_ma, 1) if vs_ma is not None else None,
         "windows": windows,
+        "sharpFall": sharp_fall.find(df),
         **_multiples(symbol, market),
     }
 

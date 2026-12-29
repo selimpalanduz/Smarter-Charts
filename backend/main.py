@@ -27,6 +27,7 @@ import cache_warmer
 import drawdown
 import formation_scan
 import opportunity
+import sharp_fall
 import squeeze
 
 app = FastAPI()
@@ -285,6 +286,16 @@ def get_sharp_moves(symbol: str):
     symbol = check_symbol(symbol)
     try:
         return get_moves(symbol)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/api/sharp-fall/{symbol}")
+def get_sharp_fall(symbol: str):
+    """The symbol's recent sharp fall on its own, if there was one."""
+    symbol = check_symbol(symbol)
+    try:
+        return sharp_fall.for_symbol(symbol)
     except Exception as e:
         raise HTTPException(status_code=502, detail=str(e))
 
