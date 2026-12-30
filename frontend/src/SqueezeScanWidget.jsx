@@ -1,17 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { API_BASE } from './config.js';
 import CsvButton from './exportTable.jsx';
 import { useT } from './i18n.js';
 
 const POLL_MS = 2000;
 const MODES = ['percentile', 'classic', 'both'];
+const VIEWS = ['busy', 'all'];
+const DEFAULTS = { rvol: '2', pe: '', pb: '' };
+const LIMITS = Object.keys(DEFAULTS);
 
 // Below this the range has compressed enough to be worth marking.
 // Bunun altında aralık, işaretlemeye değecek kadar daralmış.
 const TIGHT_MARK = 25;
 
-const cell = { padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap' };
-const firstCell = { ...cell, textAlign: 'left' };
+const cell = { padding: '6px 3px', textAlign: 'right', whiteSpace: 'nowrap' };
+const firstCell = { ...cell, paddingLeft: '8px', textAlign: 'left' };
 const headRow = {
   color: 'var(--text-dim)',
   fontSize: '11px',
@@ -19,6 +22,17 @@ const headRow = {
   top: 0,
   background: 'var(--panel-bg)',
 };
+
+// An empty or half-typed box is no bound.
+// Boş ya da yarı yazılmış kutu sınır sayılmaz.
+const bound = (text) => {
+  const value = Number.parseFloat(text);
+  return Number.isFinite(value) ? value : null;
+};
+const atMost = (value, high) => high == null || (value != null && value <= high);
+const fixed = (value, digits) => (value == null ? '-' : value.toFixed(digits));
+
+const changeColor = (v) => (v > 0 ? 'var(--up)' : v < 0 ? 'var(--down)' : 'var(--text-dim)');
 
 async function fetchScan(mode, start) {
   const params = new URLSearchParams({ mode });
@@ -35,6 +49,9 @@ function SqueezeScanWidget({ onSelectSymbol }) {
   const [error, setError] = useState(null);
   const [mode, setMode] = useState('percentile');
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState('busy');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [limits, setLimits] = useState(DEFAULTS);
   const timerRef = useRef(null);
   const modeRef = useRef(mode);
   const t = useT();
@@ -61,7 +78,19 @@ function SqueezeScanWidget({ onSelectSymbol }) {
   }, []);
 
   const running = scan?.running;
-  const results = scan?.results ?? [];
+  const results = useMemo(() => scan?.results ?? [], [scan]);
+  const busy = view === 'busy';
+  // The limits belong to the volume view; the other one is the plain squeeze list.
+  // Sınırlar hacim görünümüne ait; diğeri düz sıkışma listesi.
+  const rows = useMemo(() => {
+    if (!busy) return results;
+    const rvol = bound(limits.rvol) ?? 0;
+    const pe = bound(limits.pe);
+    const pb = bound(limits.pb);
+    return results
+      .filter((r) => r.rvol != null && r.rvol >= rvol && atMost(r.pe, pe) && atMost(r.pb, pb))
+      .sort((a, b) => b.rvol - a.rvol);
+  }, [results, busy, limits]);
   const nowCount = results.filter((r) => r.squeezeNow).length;
   const tableRef = useRef(null);
 
@@ -73,7 +102,7 @@ function SqueezeScanWidget({ onSelectSymbol }) {
           <span className="stc-panel-title">{t.squeezeScanTitle}</span>
         </button>
         <span style={{ display: 'flex', gap: '6px' }}>
-          {open && results.length > 0 && <CsvButton tableRef={tableRef} name={t.squeezeScanTitle} />}
+          {open && rows.length > 0 && <CsvButton tableRef={tableRef} name={t.squeezeScanTitle} />}
           <button
             className="stc-btn"
             onClick={() => {
@@ -109,6 +138,55 @@ function SqueezeScanWidget({ onSelectSymbol }) {
             ))}
           </div>
 
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div className="stc-seg" role="group">
+              {VIEWS.map((id) => (
+                <button
+                  key={id}
+                  className={view === id ? 'is-active' : ''}
+                  aria-pressed={view === id}
+                  title={t.squeezeViewHint[id]}
+                  onClick={() => setView(id)}
+                >
+                  {t.squeezeViews[id]}
+                </button>
+              ))}
+            </div>
+            {busy && (
+              <button
+                className="stc-panel-fold"
+                onClick={() => setFiltersOpen((o) => !o)}
+                aria-expanded={filtersOpen}
+                style={{ fontSize: '12px', color: 'var(--text-dim)' }}
+              >
+                <span className={`stc-fold-chevron ${filtersOpen ? 'is-open' : ''}`} aria-hidden="true" />
+                {t.oppFilters}
+              </button>
+            )}
+          </div>
+
+          {busy && filtersOpen && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {LIMITS.map((key) => (
+                <label
+                  key={key}
+                  title={t.squeezeLimitHint[key]}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-dim)' }}
+                >
+                  <span style={{ flexGrow: 1 }}>{t.squeezeLimits[key]}</span>
+                  <input
+                    className="stc-input"
+                    type="number"
+                    step="any"
+                    style={{ width: '58px', height: '24px', padding: '0 6px', fontSize: '12px' }}
+                    value={limits[key]}
+                    onChange={(e) => setLimits((prev) => ({ ...prev, [key]: e.target.value }))}
+                  />
+                </label>
+              ))}
+            </div>
+          )}
+
           {error && <span style={{ color: 'var(--down)', fontSize: '12px' }}>{error}</span>}
           {scan?.updatedAt && (
             <span style={{ fontSize: '12.5px', color: 'var(--text-faint)' }}>
@@ -118,10 +196,12 @@ function SqueezeScanWidget({ onSelectSymbol }) {
           )}
           {scan && !results.length && !running && <span className="stc-muted">{t.squeezeScanHint}</span>}
 
-          {results.length > 0 && (
+          {results.length > 0 && !rows.length && <span className="stc-muted">{t.squeezeNoBusy}</span>}
+
+          {rows.length > 0 && (
             <>
               <span className="stc-mono" style={{ fontSize: '12px' }}>
-                {t.squeezeScanCount(nowCount, results.length)}
+                {busy ? t.squeezeBusyCount(rows.length, results.length) : t.squeezeScanCount(nowCount, results.length)}
               </span>
               <div
                 style={{
@@ -135,14 +215,30 @@ function SqueezeScanWidget({ onSelectSymbol }) {
                   <thead>
                     <tr className="stc-mono" style={headRow}>
                       <th style={firstCell}>{t.colSymbol}</th>
-                      <th style={cell} title={t.colTightTitle}>{t.colTight}</th>
+                      {busy ? (
+                        <>
+                          <th style={cell} title={t.squeezeColVolumeTitle}>{t.squeezeColVolume}</th>
+                          <th style={cell} title={t.squeezeColDayTitle}>{t.squeezeColDay}</th>
+                        </>
+                      ) : (
+                        <th style={cell} title={t.colTightTitle}>{t.colTight}</th>
+                      )}
                       <th style={cell} title={scan.mode === 'both' ? t.colSqueezeDaysBothTitle : t.colSqueezeDaysTitle}>{t.colSqueezeDays}</th>
-                      <th style={cell} title={t.colAdxTitle}>ADX</th>
-                      <th style={cell} title={t.colRsiTitle}>RSI</th>
+                      {busy ? (
+                        <>
+                          <th style={cell} title={t.ratioHints.pe}>{t.ratioLabels.pe}</th>
+                          <th style={cell} title={t.ratioHints.pb}>{t.ratioLabels.pb}</th>
+                        </>
+                      ) : (
+                        <>
+                          <th style={cell} title={t.colAdxTitle}>ADX</th>
+                          <th style={cell} title={t.colRsiTitle}>RSI</th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="stc-mono">
-                    {results.map((r) => (
+                    {rows.map((r) => (
                       <tr key={r.symbol} className="stc-row" onClick={() => onSelectSymbol(r.symbol)}>
                         <td style={{ ...firstCell, color: 'var(--text-strong)', fontWeight: 600 }}>
                           {r.symbol}
@@ -152,18 +248,28 @@ function SqueezeScanWidget({ onSelectSymbol }) {
                             </span>
                           )}
                         </td>
-                        <td
-                          style={{
-                            ...cell,
-                            color: r.tightness != null && r.tightness <= TIGHT_MARK ? 'var(--text-strong)' : 'var(--text-dim)',
-                            fontWeight: r.tightness != null && r.tightness <= TIGHT_MARK ? 600 : 400,
-                          }}
-                        >
-                          {r.tightness == null ? '-' : r.tightness.toFixed(0)}
-                        </td>
+                        {busy ? (
+                          <>
+                            <td style={{ ...cell, color: 'var(--text-strong)', fontWeight: 600 }}>{fixed(r.rvol, 1)}x</td>
+                            <td style={{ ...cell, color: changeColor(r.change) }}>
+                              {r.change > 0 ? '+' : ''}
+                              {fixed(r.change, 1)}%
+                            </td>
+                          </>
+                        ) : (
+                          <td
+                            style={{
+                              ...cell,
+                              color: r.tightness != null && r.tightness <= TIGHT_MARK ? 'var(--text-strong)' : 'var(--text-dim)',
+                              fontWeight: r.tightness != null && r.tightness <= TIGHT_MARK ? 600 : 400,
+                            }}
+                          >
+                            {fixed(r.tightness, 0)}
+                          </td>
+                        )}
                         <td style={cell}>{r.squeezeDays}</td>
-                        <td style={{ ...cell, color: 'var(--text-dim)' }}>{r.adx.toFixed(1)}</td>
-                        <td style={{ ...cell, color: 'var(--text-dim)' }}>{r.rsi.toFixed(1)}</td>
+                        <td style={{ ...cell, color: 'var(--text-dim)' }}>{fixed(busy ? r.pe : r.adx, 1)}</td>
+                        <td style={{ ...cell, color: 'var(--text-dim)' }}>{fixed(busy ? r.pb : r.rsi, 1)}</td>
                       </tr>
                     ))}
                   </tbody>

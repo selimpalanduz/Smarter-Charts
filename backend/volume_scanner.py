@@ -48,13 +48,17 @@ def _load_tickers() -> list[str]:
         return [line.strip() for line in f if line.strip()]
 
 
-def _run_scan() -> list[dict]:
-    symbols = _load_tickers()
+def screen(symbols: list[str]) -> list[dict]:
+    """
+    Close, day change, volume and RVOL of every symbol, in one request.
 
+    Her sembolün kapanışı, günlük değişimi, hacmi ve RVOL'u, tek istekte.
+    """
     scanner = bp.TechnicalScanner()
     scanner.set_universe(symbols)
     scanner.add_condition("volume > 0")
     scanner.add_column("relative_volume_10d_calc")
+    scanner.add_column("change")
     df = scanner.run(limit=len(symbols) + 50)
 
     results = []
@@ -62,14 +66,22 @@ def _run_scan() -> list[dict]:
         rvol = row.relative_volume_10d_calc
         if rvol is None or math.isnan(rvol):
             continue
+        change = row.change
         results.append(
             {
                 "Symbol": row.symbol,
                 "Close": round(float(row.close), 2),
+                "Change": None if change is None or math.isnan(change) else round(float(change), 2),
                 "Volume": int(row.volume),
                 "RVOL": round(float(rvol), 2),
             }
         )
+    return results
+
+
+def _run_scan() -> list[dict]:
+    symbols = _load_tickers()
+    results = screen(symbols)
 
     print(f"[scan] {len(results)}/{len(symbols)} sembol sonuç verdi")
     results.sort(key=lambda r: r["RVOL"], reverse=True)

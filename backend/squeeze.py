@@ -13,6 +13,11 @@ Both are gated the same way -- ADX below 20 so no trend is running, RSI between
 40 and 60 so momentum is neutral, and at least three squeeze days inside the
 last thirty so a single quiet day does not count.
 
+Each row also carries today's volume against its ten-day average and today's
+price change, so the panel can show the stocks that were compressed within the
+last month and are busy today. The two are not asked of the same day: heavy
+volume usually comes with a wide range, which ends the squeeze.
+
 This module only says a stock is compressed. It makes no claim about what
 happens next, and reports no hit rate, because nothing here has been measured
 against a control.
@@ -29,6 +34,11 @@ girmesi.
 İkisinin kapıları aynı -- ADX 20'nin altında olsun ki trend yürümesin, RSI
 40-60 arasında olsun ki momentum nötr kalsın, ve son otuz günde en az üç
 sıkışma günü olsun ki tek bir sakin gün sayılmasın.
+
+Her satır bugünün hacmini on günlük ortalamasına oranla ve bugünkü fiyat
+değişimini de taşıyor; panel böylece son bir ayda sıkışmış ve bugün hareketli
+olan hisseleri gösterebiliyor. İkisi aynı günde aranmıyor: yüksek hacim
+genellikle geniş aralıkla gelir, bu da sıkışmayı bitirir.
 
 Bu modül yalnızca hissenin sıkıştığını söylüyor. Sonrasında ne olacağına dair
 bir iddiası yok ve bir isabet oranı raporlamıyor, çünkü buradaki hiçbir şey bir
@@ -51,12 +61,16 @@ from borsapy.technical import (
 )
 
 import price_cache
-from volume_scanner import _load_tickers
+from opportunity import _market, _multiples
+from volume_scanner import _load_tickers, screen
 
 RESULT_PATH = Path(__file__).parent / "data" / "squeeze_scan.json"
 
 HISTORY_DAYS = 730
 MIN_BARS = 60
+# Time of day by which the day's bar is final.
+# Günün barının kesinleştiği saat.
+SESSION_DONE = timedelta(hours=18, minutes=30)
 WORKERS = 4
 
 ADX_PERIOD = 14
@@ -83,6 +97,12 @@ DEFAULT_PERCENTILE = 0.25
 RECENT_DAYS = 30
 MIN_SQUEEZE_DAYS = 3
 
+# Multiples cost one slow request per stock, so only the busier rows get them.
+# Below the panel's opening volume limit, which leaves room to loosen it.
+# Çarpanlar hisse başına yavaş bir istek; yalnız hacmi artan satırlar alıyor.
+# Panelin açılış hacim sınırının altında, sınırı gevşetmeye pay bırakıyor.
+MULTIPLES_MIN_RVOL = 1.5
+
 METHODS = ("percentile", "classic")
 MODES = (*METHODS, "both")
 
@@ -90,19 +110,31 @@ _lock = threading.Lock()
 _state = {"running": False, "done": 0, "total": 0, "failed": 0, "error": None}
 
 
+def _is_current(df: pd.DataFrame) -> bool:
+    """
+    Whether the last bar is that of the last finished session. After a public
+    holiday this only costs a needless fetch.
+
+    Son bar, tamamlanmış son seansın barı mı. Resmi tatil sonrasında bedeli
+    yalnızca gereksiz bir istek.
+    """
+    finished = pd.Timestamp(datetime.now() - SESSION_DONE).normalize()
+    return df.index[-1].tz_localize(None).normalize() >= pd.offsets.BDay().rollback(finished)
+
+
 def _history(symbol: str) -> pd.DataFrame | None:
     """
-    Two years of bars, from the local cache when the symbol is in it. Only 108
+    Two years of bars, from the local cache when it is up to date. Only 108
     of the 563 are, since the cache fills from what has been charted, so the
     rest are fetched -- that is what makes a full scan take minutes.
 
-    İki yıllık bar, sembol önbellekteyse oradan. 563'ün yalnız 108'i orada,
+    İki yıllık bar, önbellek güncelse oradan. 563'ün yalnız 108'i orada,
     çünkü önbellek grafiği açılanlarla doluyor; gerisi çekiliyor -- tam
     taramanın dakikalar sürmesinin sebebi bu.
     """
     start = (datetime.now() - timedelta(days=HISTORY_DAYS)).strftime("%Y-%m-%d")
     df = price_cache.query_range(symbol, start, datetime.now().strftime("%Y-%m-%d"))
-    if df is None or df.empty:
+    if df is None or df.empty or not _is_current(df):
         try:
             df = bp.Ticker(symbol).history(start=start)
         except Exception:
@@ -217,6 +249,44 @@ def _analyze(symbol: str, mode: str, percentile: float) -> dict | None:
     }
 
 
+def _attach_volume(results: list[dict], symbols: list[str]) -> None:
+    """
+    Today's volume and price change for every row, multiples for the busy ones.
+    A screener failure leaves the fields empty; the squeeze list still stands.
+
+    Her satıra bugünün hacmi ve fiyat değişimi, hareketli olanlara çarpanlar.
+    Screener hatası alanları boş bırakır; sıkışma listesi yine geçerlidir.
+    """
+    for r in results:
+        r.update(rvol=None, change=None, pe=None, pb=None, evEbitda=None)
+    try:
+        today = {row["Symbol"]: row for row in screen(symbols)}
+    except Exception as e:
+        print(f"[squeeze] hacim alınamadı: {e}")
+        return
+
+    busy = []
+    for r in results:
+        row = today.get(r["symbol"])
+        if row is None:
+            continue
+        r.update(rvol=row["RVOL"], change=row["Change"], close=row["Close"])
+        if row["RVOL"] >= MULTIPLES_MIN_RVOL:
+            busy.append(r)
+    with _lock:
+        _state["total"] += len(busy)
+
+    def work(r: dict) -> None:
+        try:
+            r.update(_multiples(r["symbol"], _market(r["symbol"], r["close"])))
+        finally:
+            with _lock:
+                _state["done"] += 1
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as executor:
+        list(executor.map(work, busy))
+
+
 def _run(mode: str, percentile: float) -> None:
     try:
         symbols = _load_tickers()
@@ -237,6 +307,7 @@ def _run(mode: str, percentile: float) -> None:
         with ThreadPoolExecutor(max_workers=WORKERS) as executor:
             results = [r for r in executor.map(work, symbols) if r]
 
+        _attach_volume(results, symbols)
         results.sort(key=lambda r: (not r["squeezeNow"], r["tightness"] if r["tightness"] is not None else 101))
         payload = {
             "updatedAt": datetime.now().strftime("%Y-%m-%d %H:%M"),
