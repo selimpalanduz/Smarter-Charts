@@ -22,3 +22,4 @@ backend/data/formation_scan.json
 backend/data/news_volume.json
 backend/data/momentum_prices.*
 backend/data/overlap_prices.*
+backend/data/scan_prices/

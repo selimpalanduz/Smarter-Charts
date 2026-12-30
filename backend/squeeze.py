@@ -48,10 +48,9 @@ kontrol grubuna karşı ölçülmedi.
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
-import borsapy as bp
 import pandas as pd
 from borsapy.technical import (
     calculate_adx,
@@ -60,18 +59,17 @@ from borsapy.technical import (
     calculate_rsi,
 )
 
-import price_cache
+import scan_prices
 from opportunity import _market, _multiples
 from volume_scanner import _load_tickers, screen
 
 RESULT_PATH = Path(__file__).parent / "data" / "squeeze_scan.json"
 
-HISTORY_DAYS = 730
 MIN_BARS = 60
-# Time of day by which the day's bar is final.
-# Günün barının kesinleştiği saat.
-SESSION_DONE = timedelta(hours=18, minutes=30)
-WORKERS = 4
+WORKERS = 8
+# The multiples come from a different provider than the bars.
+# Çarpanlar barlardan farklı bir sağlayıcıdan geliyor.
+MULTIPLES_WORKERS = 4
 
 ADX_PERIOD = 14
 RSI_PERIOD = 14
@@ -106,43 +104,16 @@ MULTIPLES_MIN_RVOL = 1.5
 METHODS = ("percentile", "classic")
 MODES = (*METHODS, "both")
 
+_multiples_cache: dict[str, tuple[tuple, dict]] = {}
+
 _lock = threading.Lock()
 _state = {"running": False, "done": 0, "total": 0, "failed": 0, "error": None}
 
 
-def _is_current(df: pd.DataFrame) -> bool:
-    """
-    Whether the last bar is that of the last finished session. After a public
-    holiday this only costs a needless fetch.
-
-    Son bar, tamamlanmış son seansın barı mı. Resmi tatil sonrasında bedeli
-    yalnızca gereksiz bir istek.
-    """
-    finished = pd.Timestamp(datetime.now() - SESSION_DONE).normalize()
-    return df.index[-1].tz_localize(None).normalize() >= pd.offsets.BDay().rollback(finished)
-
-
 def _history(symbol: str) -> pd.DataFrame | None:
-    """
-    Two years of bars, from the local cache when it is up to date. Only 108
-    of the 563 are, since the cache fills from what has been charted, so the
-    rest are fetched -- that is what makes a full scan take minutes.
-
-    İki yıllık bar, önbellek güncelse oradan. 563'ün yalnız 108'i orada,
-    çünkü önbellek grafiği açılanlarla doluyor; gerisi çekiliyor -- tam
-    taramanın dakikalar sürmesinin sebebi bu.
-    """
-    start = (datetime.now() - timedelta(days=HISTORY_DAYS)).strftime("%Y-%m-%d")
-    df = price_cache.query_range(symbol, start, datetime.now().strftime("%Y-%m-%d"))
-    if df is None or df.empty or not _is_current(df):
-        try:
-            df = bp.Ticker(symbol).history(start=start)
-        except Exception:
-            return None
-    if df is None or df.empty:
+    df = scan_prices.get(symbol)
+    if df is None:
         return None
-    if df.index.tz is not None:
-        df.index = df.index.tz_localize(None)
     df = df.dropna(subset=["High", "Low", "Close"])
     return df if len(df) >= MIN_BARS else None
 
@@ -249,6 +220,24 @@ def _analyze(symbol: str, mode: str, percentile: float) -> dict | None:
     }
 
 
+def _multiples_at(symbol: str, close: float) -> dict:
+    """
+    Multiples at this price, asked once a day. An empty answer is not kept: it
+    can also mean the provider failed.
+
+    Bu fiyattaki çarpanlar, günde bir kez soruluyor. Boş cevap saklanmıyor:
+    sağlayıcının hata verdiği anlamına da gelebilir.
+    """
+    key = (datetime.now().date(), close)
+    saved = _multiples_cache.get(symbol)
+    if saved and saved[0] == key:
+        return saved[1]
+    values = _multiples(symbol, _market(symbol, close))
+    if any(v is not None for v in values.values()):
+        _multiples_cache[symbol] = (key, values)
+    return values
+
+
 def _attach_volume(results: list[dict], symbols: list[str]) -> None:
     """
     Today's volume and price change for every row, multiples for the busy ones.
@@ -278,12 +267,12 @@ def _attach_volume(results: list[dict], symbols: list[str]) -> None:
 
     def work(r: dict) -> None:
         try:
-            r.update(_multiples(r["symbol"], _market(r["symbol"], r["close"])))
+            r.update(_multiples_at(r["symbol"], r["close"]))
         finally:
             with _lock:
                 _state["done"] += 1
 
-    with ThreadPoolExecutor(max_workers=WORKERS) as executor:
+    with ThreadPoolExecutor(max_workers=MULTIPLES_WORKERS) as executor:
         list(executor.map(work, busy))
 
 
