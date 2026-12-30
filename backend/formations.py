@@ -32,6 +32,12 @@ MIN_BARS = 20
 CONTEXT_BARS = 250
 ZIGZAG_ATR = (1.5, 2.5, 4.0)
 MIN_WIDTH, MAX_WIDTH = 15, 200
+# Two swings make a double, so it can be shorter than the two-line shapes. The
+# height is in ATR, from the middle swing to the nearer of the two extremes.
+# İkili için iki dönüş yetiyor; bu yüzden iki çizgili şekillerden kısa olabilir.
+# Yükseklik ATR cinsinden, ortadaki dönüşten iki uçtan yakın olanına.
+DOUBLE_MIN_WIDTH = 7
+DOUBLE_MIN_HEIGHT_ATR = 3.0
 # Two shapes sharing more than this much of their span are one shape.
 # Süresinin bu kadarından fazlasını paylaşan iki şekil tek şekildir.
 MAX_OVERLAP = 0.5
@@ -213,11 +219,13 @@ def _double(bars: Bars, swings: list) -> list[dict]:
         before = swings[k - 1]
         (x1, first, side, _), (x2, middle, *_), (x3, second, _, confirmed) = swings[k : k + 3]
         width = x3 - x1
-        if not MIN_WIDTH <= width <= MAX_WIDTH:
+        if not DOUBLE_MIN_WIDTH <= width <= MAX_WIDTH:
             continue
         height = min((first - middle) * side, (second - middle) * side)
         gap = abs(first - second)
-        if height < 4 * bars.atr[x2] or gap > 0.15 * height or (first - before[1]) * side < height * 1.2:
+        if height < DOUBLE_MIN_HEIGHT_ATR * bars.atr[x2] or gap > 0.15 * height:
+            continue
+        if (first - before[1]) * side < height * 1.2:
             continue
         neck = (0.0, middle)
         ceiling = max(first * side, second * side) * side
